@@ -1,6 +1,7 @@
 #include "Renderer.h"
 #include <iostream>
 #include <cmath>
+#include <cstdio>
 
 Renderer::Renderer() : fontLoaded(false) {
 }
@@ -226,7 +227,7 @@ void Renderer::drawVertex(float x, float y, float radius, const char* label, int
     }
 }
 
-void Renderer::drawEdge(float x1, float y1, float x2, float y2, int visualState, const char* weightLabel) {
+void Renderer::drawEdge(float x1, float y1, float x2, float y2, int visualState, const char* weightLabel, bool directed) {
     float dx = x2 - x1;
     float dy = y2 - y1;
     float len = std::sqrt(dx * dx + dy * dy);
@@ -234,6 +235,8 @@ void Renderer::drawEdge(float x1, float y1, float x2, float y2, int visualState,
         return;
     }
     float angle = std::atan2(dy, dx);
+    float ux = dx / len;
+    float uy = dy / len;
     sf::Color col = colorForState(visualState);
     float thickness = (visualState == VS_ACCEPTED || visualState == VS_CURRENT) ? 5.0f : 3.0f;
 
@@ -241,8 +244,6 @@ void Renderer::drawEdge(float x1, float y1, float x2, float y2, int visualState,
         float dashLen = 10.0f;
         float gapLen = 8.0f;
         float pos = 0.0f;
-        float ux = dx / len;
-        float uy = dy / len;
         while (pos < len) {
             float seg = (pos + dashLen < len) ? dashLen : (len - pos);
             sf::RectangleShape dash({seg, thickness});
@@ -262,6 +263,22 @@ void Renderer::drawEdge(float x1, float y1, float x2, float y2, int visualState,
         window.draw(line);
     }
 
+    if (directed && len > 32.0f) {
+        float tipX = x2 - ux * 25.0f;
+        float tipY = y2 - uy * 25.0f;
+        float backX = tipX - ux * 12.0f;
+        float backY = tipY - uy * 12.0f;
+        float px = -uy * 6.0f;
+        float py = ux * 6.0f;
+
+        sf::ConvexShape arrow(3);
+        arrow.setPoint(0, {tipX, tipY});
+        arrow.setPoint(1, {backX + px, backY + py});
+        arrow.setPoint(2, {backX - px, backY - py});
+        arrow.setFillColor(col);
+        window.draw(arrow);
+    }
+
     if (!fontLoaded) {
         return;
     }
@@ -269,9 +286,9 @@ void Renderer::drawEdge(float x1, float y1, float x2, float y2, int visualState,
     float mx = (x1 + x2) * 0.5f;
     float my = (y1 + y2) * 0.5f;
     if (weightLabel != nullptr && weightLabel[0] != '\0') {
-        sf::Text wt(font, weightLabel, 15u);
-        wt.setFillColor(sf::Color(235, 240, 248));
-        wt.setPosition({mx + 4.0f, my - 18.0f});
+        sf::Text wt(font, weightLabel, 16u);
+        wt.setFillColor(sf::Color(255, 240, 180));
+        wt.setPosition({mx + 6.0f, my - 20.0f});
         window.draw(wt);
     }
     if (visualState == VS_ACCEPTED) {
@@ -285,4 +302,45 @@ void Renderer::drawEdge(float x1, float y1, float x2, float y2, int visualState,
         tag.setPosition({mx - 6.0f, my + 2.0f});
         window.draw(tag);
     }
+}
+
+void Renderer::drawHeatBar(float x, float y, float w, float h, int heat, int capacity) {
+    sf::RectangleShape bg({w, h});
+    bg.setPosition({x, y});
+    bg.setFillColor(sf::Color(30, 34, 44));
+    bg.setOutlineThickness(2.0f);
+    bg.setOutlineColor(sf::Color(90, 105, 125));
+    window.draw(bg);
+
+    float ratio = 0.0f;
+    if (capacity > 0) {
+        ratio = static_cast<float>(heat) / static_cast<float>(capacity);
+        if (ratio > 1.0f) {
+            ratio = 1.0f;
+        }
+        if (ratio < 0.0f) {
+            ratio = 0.0f;
+        }
+    }
+
+    bool danger = (capacity > 0 && heat * 5 >= capacity * 4);
+    sf::RectangleShape fill({(w - 4.0f) * ratio, h - 4.0f});
+    fill.setPosition({x + 2.0f, y + 2.0f});
+    fill.setFillColor(danger ? sf::Color(220, 20, 60) : sf::Color(218, 165, 32));
+    window.draw(fill);
+
+    if (!fontLoaded) {
+        return;
+    }
+
+    char buf[64];
+    if (danger) {
+        std::snprintf(buf, sizeof(buf), "Heat: %d / %d  DANGER", heat, capacity);
+    } else {
+        std::snprintf(buf, sizeof(buf), "Heat: %d / %d", heat, capacity);
+    }
+    sf::Text text(font, buf, 16u);
+    text.setFillColor(sf::Color(255, 255, 255));
+    text.setPosition({x + 10.0f, y + 6.0f});
+    window.draw(text);
 }

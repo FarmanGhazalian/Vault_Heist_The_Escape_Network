@@ -29,7 +29,8 @@ public:
 
     void drawPanel(float x, float y, float w, float h, const char* title);
     void drawVertex(float x, float y, float radius, const char* label, int visualState);
-    void drawEdge(float x1, float y1, float x2, float y2, int visualState, const char* weightLabel);
+    void drawEdge(float x1, float y1, float x2, float y2, int visualState, const char* weightLabel, bool directed = false);
+    void drawHeatBar(float x, float y, float w, float h, int heat, int capacity);
 
 private:
     sf::RenderWindow window;

@@ -10,6 +10,7 @@ public:
     static StateSnapshotList* runDFS(Graph* g, int startVertex);
     static int countComponents(Graph* g, int* componentOf);
     static StateSnapshotList* runDijkstra(Graph* g, int source);
+    static int reconstructPath(const int* parentMap, int source, int target, int* outPath);
     static StateSnapshotList* runBellmanFord(Graph* g, int source);
     static StateSnapshotList* runKruskal(Graph* g);
     static StateSnapshotList* runPrim(Graph* g, int startVertex);

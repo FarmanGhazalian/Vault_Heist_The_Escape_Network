@@ -17,6 +17,7 @@ const int STEP_ERROR = 7;
 const int STEP_DEQUEUE = 8;
 const int STEP_ENQUEUE = 9;
 const int STEP_CYCLE_FOUND = 10;
+const int STEP_SETTLE = 11;
 
 struct StateSnapshot {
     int stepType;

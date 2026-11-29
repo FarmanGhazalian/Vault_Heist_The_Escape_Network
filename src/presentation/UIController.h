@@ -39,6 +39,10 @@ private:
     int questionFeedback;
     int lastStars;
     bool lastValid;
+    int wrongFlashVertex;
+    float wrongFlashTimer;
+    bool routeHeatApplied;
+    bool heatFailed;
 
     void drawMenu(sf::Vector2f mousePos);
     void handleMenuClick(sf::Vector2f pos);

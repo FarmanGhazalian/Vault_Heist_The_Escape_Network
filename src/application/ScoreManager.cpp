@@ -1,6 +1,7 @@
 #include "ScoreManager.h"
 
-ScoreManager::ScoreManager() : mistakes(0) {
+ScoreManager::ScoreManager()
+    : mistakes(0), heat(0), heatCapacity(0), isRouteMission(false), assisted(false) {
     resetCampaign();
 }
 
@@ -12,6 +13,10 @@ void ScoreManager::resetCampaign() {
     }
     stars[1][1] = STARS_UNLOCKED;
     mistakes = 0;
+    heat = 0;
+    heatCapacity = 0;
+    isRouteMission = false;
+    assisted = false;
 }
 
 int ScoreManager::getStars(int act, int mission) const {
@@ -47,8 +52,57 @@ void ScoreManager::setStars(int act, int mission, int starCount) {
     }
 }
 
+void ScoreManager::startRouteMission(int refCost) {
+    isRouteMission = true;
+    heat = 0;
+    heatCapacity = (3 * refCost + 1) / 2 + 2;
+    mistakes = 0;
+    assisted = false;
+}
+
+void ScoreManager::startNonRouteMission() {
+    isRouteMission = false;
+    heat = 0;
+    heatCapacity = 0;
+    mistakes = 0;
+    assisted = false;
+}
+
+void ScoreManager::addHeat(int amount) {
+    if (amount > 0) {
+        heat += amount;
+    }
+}
+
+int ScoreManager::getHeat() const {
+    return heat;
+}
+
+int ScoreManager::getHeatCapacity() const {
+    return heatCapacity;
+}
+
+bool ScoreManager::isOver() const {
+    return isRouteMission && heat > heatCapacity;
+}
+
+bool ScoreManager::isRoute() const {
+    return isRouteMission;
+}
+
+void ScoreManager::markAssisted() {
+    assisted = true;
+}
+
+bool ScoreManager::isAssisted() const {
+    return assisted;
+}
+
 void ScoreManager::addMistake() {
     ++mistakes;
+    if (isRouteMission) {
+        heat += MISTAKE_PENALTY;
+    }
 }
 
 void ScoreManager::resetMistakes() {
@@ -63,10 +117,29 @@ int ScoreManager::computeStars(bool valid, int mistakeCount) const {
     if (!valid) {
         return 0;
     }
+    if (assisted) {
+        return 1;
+    }
     if (mistakeCount <= 0) {
         return 3;
     }
     if (mistakeCount == 1) {
+        return 2;
+    }
+    return 1;
+}
+
+int ScoreManager::computeStars(bool valid, bool optimal, int playerCost, int refCost, int mistakeCount) const {
+    if (!valid || isOver()) {
+        return 0;
+    }
+    if (assisted) {
+        return 1;
+    }
+    if (optimal && mistakeCount <= 0) {
+        return 3;
+    }
+    if (refCost > 0 && playerCost * 4 <= refCost * 5 && mistakeCount <= 1) {
         return 2;
     }
     return 1;

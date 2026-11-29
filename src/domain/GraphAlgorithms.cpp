@@ -295,3 +295,180 @@ int GraphAlgorithms::countComponents(Graph* g, int* componentOf) {
     }
     return compCount;
 }
+
+struct DijkstraHeapNode {
+    int dist;
+    int vertex;
+};
+
+static bool dijkstraHeapLess(const DijkstraHeapNode& a, const DijkstraHeapNode& b) {
+    if (a.dist != b.dist) {
+        return a.dist < b.dist;
+    }
+    return a.vertex < b.vertex;
+}
+
+static void dijkstraHeapPush(DijkstraHeapNode* heap, int& heapSize, int maxCap, int dist, int vertex) {
+    if (heapSize >= maxCap) {
+        return;
+    }
+    int idx = heapSize++;
+    heap[idx].dist = dist;
+    heap[idx].vertex = vertex;
+    while (idx > 0) {
+        int parent = (idx - 1) / 2;
+        if (dijkstraHeapLess(heap[idx], heap[parent])) {
+            DijkstraHeapNode tmp = heap[idx];
+            heap[idx] = heap[parent];
+            heap[parent] = tmp;
+            idx = parent;
+        } else {
+            break;
+        }
+    }
+}
+
+static DijkstraHeapNode dijkstraHeapPop(DijkstraHeapNode* heap, int& heapSize) {
+    DijkstraHeapNode top = heap[0];
+    --heapSize;
+    if (heapSize > 0) {
+        heap[0] = heap[heapSize];
+        int idx = 0;
+        while (true) {
+            int left = 2 * idx + 1;
+            int right = 2 * idx + 2;
+            int smallest = idx;
+            if (left < heapSize && dijkstraHeapLess(heap[left], heap[smallest])) {
+                smallest = left;
+            }
+            if (right < heapSize && dijkstraHeapLess(heap[right], heap[smallest])) {
+                smallest = right;
+            }
+            if (smallest != idx) {
+                DijkstraHeapNode tmp = heap[idx];
+                heap[idx] = heap[smallest];
+                heap[smallest] = tmp;
+                idx = smallest;
+            } else {
+                break;
+            }
+        }
+    }
+    return top;
+}
+
+static int collectOpenVertices(const int* dist, const bool* settled, int n, int* outQueue) {
+    int count = 0;
+    for (int i = 0; i < n && count < MAX_V; ++i) {
+        if (!settled[i] && dist[i] < INF_DIST) {
+            outQueue[count++] = i;
+        }
+    }
+    return count;
+}
+
+StateSnapshotList* GraphAlgorithms::runDijkstra(Graph* g, int source) {
+    if (g == nullptr || source < 0 || source >= g->vertexCount()) {
+        return makeErrorList("Invalid graph or source vertex for Dijkstra");
+    }
+
+    for (int e = 0; e < g->edgeCount(); ++e) {
+        const Edge* edge = g->getEdge(e);
+        if (edge != nullptr && edge->weight < 0) {
+            return makeErrorList("Dijkstra requires non-negative edge weights");
+        }
+    }
+
+    int n = g->vertexCount();
+    int dist[MAX_V];
+    int parent[MAX_V];
+    bool settled[MAX_V];
+    int settledOrder[MAX_V];
+    int settledCount = 0;
+
+    for (int i = 0; i < MAX_V; ++i) {
+        dist[i] = INF_DIST;
+        parent[i] = -1;
+        settled[i] = false;
+        settledOrder[i] = -1;
+    }
+
+    const int HEAP_CAP = MAX_E * 4 + MAX_V + 16;
+    DijkstraHeapNode heap[MAX_E * 4 + MAX_V + 16];
+    int heapSize = 0;
+
+    dist[source] = 0;
+    dijkstraHeapPush(heap, heapSize, HEAP_CAP, 0, source);
+
+    StateSnapshotList* list = createSnapshotList(64);
+    int openVerts[MAX_V];
+    int openCount = collectOpenVertices(dist, settled, n, openVerts);
+
+    StateSnapshot snap;
+    fillSnapshotArrays(snap, STEP_INIT, source, -1, settledOrder, settledCount,
+                       openVerts, 0, openCount, dist, parent, nullptr, false, -1, n);
+    pushSnapshot(list, snap);
+
+    while (heapSize > 0) {
+        DijkstraHeapNode top = dijkstraHeapPop(heap, heapSize);
+        int u = top.vertex;
+        if (settled[u] || top.dist != dist[u]) {
+            continue;
+        }
+
+        settled[u] = true;
+        settledOrder[settledCount++] = u;
+        openCount = collectOpenVertices(dist, settled, n, openVerts);
+        fillSnapshotArrays(snap, STEP_SETTLE, u, -1, settledOrder, settledCount,
+                           openVerts, 0, openCount, dist, parent, nullptr, false, -1, n);
+        pushSnapshot(list, snap);
+
+        AdjNode* curr = g->getNeighbours(u);
+        while (curr != nullptr) {
+            int v = curr->to;
+            if (!settled[v] && dist[u] != INF_DIST && dist[u] + curr->weight < dist[v]) {
+                dist[v] = dist[u] + curr->weight;
+                parent[v] = u;
+                dijkstraHeapPush(heap, heapSize, HEAP_CAP, dist[v], v);
+                openCount = collectOpenVertices(dist, settled, n, openVerts);
+                fillSnapshotArrays(snap, STEP_RELAX, v, curr->edgeId, settledOrder, settledCount,
+                                   openVerts, 0, openCount, dist, parent, nullptr, false, -1, n);
+                pushSnapshot(list, snap);
+            }
+            curr = curr->next;
+        }
+    }
+
+    fillSnapshotArrays(snap, STEP_DONE, -1, -1, settledOrder, settledCount,
+                       openVerts, 0, 0, dist, parent, nullptr, false, -1, n);
+    pushSnapshot(list, snap);
+    return list;
+}
+
+int GraphAlgorithms::reconstructPath(const int* parentMap, int source, int target, int* outPath) {
+    if (parentMap == nullptr || outPath == nullptr ||
+        source < 0 || source >= MAX_V || target < 0 || target >= MAX_V) {
+        return 0;
+    }
+    if (source == target) {
+        outPath[0] = source;
+        return 1;
+    }
+    int rev[MAX_V];
+    int len = 0;
+    int curr = target;
+    while (curr != -1 && len < MAX_V) {
+        rev[len++] = curr;
+        if (curr == source) {
+            break;
+        }
+        curr = parentMap[curr];
+    }
+    if (len == 0 || rev[len - 1] != source) {
+        return 0;
+    }
+    for (int i = 0; i < len; ++i) {
+        outPath[i] = rev[len - 1 - i];
+    }
+    return len;
+}

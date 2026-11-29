@@ -21,7 +21,11 @@ UIController::UIController(Renderer* renderer, ScoreManager* scoreManager)
       currentQuestion(0),
       questionFeedback(0),
       lastStars(0),
-      lastValid(false) {
+      lastValid(false),
+      wrongFlashVertex(-1),
+      wrongFlashTimer(0.0f),
+      routeHeatApplied(false),
+      heatFailed(false) {
     for (int i = 0; i < 3; ++i) {
         playerAnswers[i] = -1;
     }
@@ -43,6 +47,7 @@ void UIController::prepareTraversalSnapshots() {
         return;
     }
     if (currentMission->algorithmType == ALGO_BFS_DFS) {
+        scoreManager->startNonRouteMission();
         int comp[MAX_V];
         cachedComponentCount = GraphAlgorithms::countComponents(currentMission->graph, comp);
         StateSnapshotList* list = nullptr;
@@ -52,7 +57,12 @@ void UIController::prepareTraversalSnapshots() {
             list = GraphAlgorithms::runDFS(currentMission->graph, currentMission->startVertex);
         }
         animController->setSnapshotList(list);
+    } else if (currentMission->algorithmType == ALGO_DIJKSTRA) {
+        scoreManager->startRouteMission(currentMission->referenceAnswer->totalCost);
+        StateSnapshotList* list = GraphAlgorithms::runDijkstra(currentMission->graph, currentMission->startVertex);
+        animController->setSnapshotList(list);
     } else {
+        scoreManager->startNonRouteMission();
         animController->setSnapshotList(nullptr);
     }
 }
@@ -62,6 +72,10 @@ void UIController::resetLevelState() {
     activeTab = 0;
     currentQuestion = 0;
     questionFeedback = 0;
+    wrongFlashVertex = -1;
+    wrongFlashTimer = 0.0f;
+    routeHeatApplied = false;
+    heatFailed = false;
     for (int i = 0; i < 3; ++i) {
         playerAnswers[i] = -1;
     }
@@ -119,6 +133,14 @@ void UIController::run() {
     sf::Clock frameClock;
     while (renderer->isOpen()) {
         float dt = frameClock.restart().asSeconds();
+        if (wrongFlashTimer > 0.0f) {
+            wrongFlashTimer -= dt;
+            if (wrongFlashTimer <= 0.0f) {
+                wrongFlashTimer = 0.0f;
+                wrongFlashVertex = -1;
+            }
+        }
+
         while (const std::optional event = window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) {
                 renderer->close();
@@ -270,10 +292,55 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
     renderer->drawButton("Back", 20.0f, 12.0f, 110.0f, 38.0f, hitTest(20.0f, 12.0f, 110.0f, 38.0f, mousePos));
     renderer->drawText(currentMission->missionTitle, 150.0f, 14.0f, 28, sf::Color(218, 165, 32));
 
+    if (scoreManager->isRoute()) {
+        renderer->drawHeatBar(520.0f, 14.0f, 340.0f, 34.0f, scoreManager->getHeat(), scoreManager->getHeatCapacity());
+    }
+
     renderer->drawPanel(20.0f, 80.0f, 780.0f, 480.0f, "City Network");
 
     Graph* g = currentMission->graph;
     const StateSnapshot* snap = animController->currentSnapshot();
+
+    bool sinkSettled = false;
+    int routePath[MAX_V];
+    int routeLen = 0;
+    if (currentMission->algorithmType == ALGO_DIJKSTRA && snap != nullptr) {
+        for (int i = 0; i < snap->visitedCount; ++i) {
+            if (snap->visitedVertices[i] == currentMission->endVertex) {
+                sinkSettled = true;
+                break;
+            }
+        }
+        if (sinkSettled || animController->isFinished()) {
+            routeLen = GraphAlgorithms::reconstructPath(
+                snap->parentMap, currentMission->startVertex, currentMission->endVertex, routePath);
+            if (!routeHeatApplied && routeLen > 1) {
+                for (int i = 0; i < routeLen - 1; ++i) {
+                    int u = routePath[i];
+                    int v = routePath[i + 1];
+                    int bestW = INF_DIST;
+                    AdjNode* c = g->getNeighbours(u);
+                    while (c != nullptr) {
+                        if (c->to == v && c->weight < bestW) {
+                            bestW = c->weight;
+                        }
+                        c = c->next;
+                    }
+                    if (bestW < INF_DIST) {
+                        scoreManager->addHeat(bestW);
+                    }
+                }
+                routeHeatApplied = true;
+                if (scoreManager->isOver()) {
+                    heatFailed = true;
+                    lastValid = false;
+                    lastStars = 0;
+                    currentScreen = SCREEN_RESULT;
+                    return;
+                }
+            }
+        }
+    }
 
     for (int e = 0; e < g->edgeCount(); ++e) {
         const Edge* edge = g->getEdge(e);
@@ -282,13 +349,33 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
         if (vf != nullptr && vt != nullptr) {
             int es = VS_UNVISITED;
             if (snap != nullptr) {
-                if (snap->cycleFound && e == snap->cycleEdge) {
-                    es = VS_REJECTED;
-                } else if (e == snap->highlightEdge) {
-                    es = (snap->stepType == STEP_ENQUEUE) ? VS_FRONTIER : VS_CURRENT;
+                if (currentMission->algorithmType == ALGO_BFS_DFS) {
+                    if (snap->cycleFound && e == snap->cycleEdge) {
+                        es = VS_REJECTED;
+                    } else if (e == snap->highlightEdge) {
+                        es = (snap->stepType == STEP_ENQUEUE) ? VS_FRONTIER : VS_CURRENT;
+                    }
+                } else if (currentMission->algorithmType == ALGO_DIJKSTRA) {
+                    bool onRoute = false;
+                    for (int k = 0; k < routeLen - 1; ++k) {
+                        if (edge->from == routePath[k] && edge->to == routePath[k + 1]) {
+                            onRoute = true;
+                            break;
+                        }
+                    }
+                    if (onRoute) {
+                        es = VS_ACCEPTED;
+                    } else if (e == snap->highlightEdge) {
+                        es = VS_CURRENT;
+                    }
                 }
             }
-            renderer->drawEdge(vf->x, vf->y, vt->x, vt->y, es, "");
+            char wBuf[16];
+            wBuf[0] = '\0';
+            if (currentMission->algorithmType == ALGO_DIJKSTRA) {
+                std::snprintf(wBuf, sizeof(wBuf), "%d", edge->weight);
+            }
+            renderer->drawEdge(vf->x, vf->y, vt->x, vt->y, es, wBuf, edge->directed);
         }
     }
 
@@ -298,6 +385,8 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
             int vs = VS_UNVISITED;
             if (currentMission->algorithmType == ALGO_REPRESENTATION) {
                 vs = (v == selectedVertex) ? VS_CURRENT : VS_UNVISITED;
+            } else if (v == wrongFlashVertex && wrongFlashTimer > 0.0f) {
+                vs = VS_REJECTED;
             } else if (snap != nullptr) {
                 for (int i = 0; i < snap->visitedCount; ++i) {
                     if (snap->visitedVertices[i] == v) {
@@ -524,6 +613,80 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
         if (animController->isFinished()) {
             renderer->drawButton("Finish", 660.0f, 662.0f, 140.0f, 42.0f, hitTest(660.0f, 662.0f, 140.0f, 42.0f, mousePos));
         }
+    } else if (currentMission->algorithmType == ALGO_DIJKSTRA) {
+        if (questionFeedback == 2) {
+            renderer->drawText("Wrong: pick the smallest tentative distance among unsettled vertices",
+                               36.0f, 524.0f, 16, sf::Color(220, 20, 60));
+        } else if (sinkSettled || animController->isFinished()) {
+            renderer->drawText("Airfield settled! Click 'Confirm Route' to validate your escape.",
+                               36.0f, 524.0f, 17, sf::Color(34, 139, 34));
+        } else {
+            renderer->drawText("Click the unsettled vertex with the smallest tentative distance.",
+                               36.0f, 524.0f, 17, sf::Color(160, 172, 188));
+        }
+
+        char lineBuf[14][80];
+        const char* linePtrs[14];
+        int lineCount = 0;
+
+        if (snap != nullptr) {
+            std::snprintf(lineBuf[lineCount], 80, "Step %d / %d",
+                          animController->getCurrentIndex() + 1, animController->getTotalCount());
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            std::snprintf(lineBuf[lineCount], 80, "  Vertex    Dist    Parent   Status");
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            for (int v = 0; v < g->vertexCount() && lineCount < 12; ++v) {
+                bool isSettled = false;
+                for (int i = 0; i < snap->visitedCount; ++i) {
+                    if (snap->visitedVertices[i] == v) {
+                        isSettled = true;
+                        break;
+                    }
+                }
+                const char* marker = (v == snap->highlightVertex) ? ">" : " ";
+                char distStr[16];
+                if (snap->distances[v] >= INF_DIST) {
+                    std::snprintf(distStr, sizeof(distStr), "INF");
+                } else {
+                    std::snprintf(distStr, sizeof(distStr), "%d", snap->distances[v]);
+                }
+                const char* parStr = "-";
+                if (snap->parentMap[v] >= 0) {
+                    parStr = g->getVertex(snap->parentMap[v])->label;
+                }
+                const char* statStr = isSettled ? "settled" : ((snap->distances[v] < INF_DIST) ? "open" : "-");
+                std::snprintf(lineBuf[lineCount], 80, "%s %-8s  %-6s  %-7s  %s",
+                              marker, g->getVertex(v)->label, distStr, parStr, statStr);
+                linePtrs[lineCount] = lineBuf[lineCount];
+                ++lineCount;
+            }
+
+            int fp = std::snprintf(lineBuf[lineCount], 80, "Open:");
+            for (int i = 0; i < snap->queueSize && fp < 72; ++i) {
+                const Vertex* fv = g->getVertex(snap->queueContents[i]);
+                if (fv != nullptr) {
+                    fp += std::snprintf(lineBuf[lineCount] + fp, 80 - fp, " %s", fv->label);
+                }
+            }
+            if (snap->queueSize == 0) {
+                std::snprintf(lineBuf[lineCount] + fp, 80 - fp, " [none]");
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+        }
+
+        statePanel->draw(renderer, 820.0f, 80.0f, 440.0f, 480.0f, "Dijkstra Distance Table", linePtrs, lineCount);
+
+        renderer->drawButton("Step", 20.0f, 662.0f, 140.0f, 42.0f, hitTest(20.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        renderer->drawButton("Run", 174.0f, 662.0f, 140.0f, 42.0f, hitTest(174.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        if (sinkSettled || animController->isFinished()) {
+            renderer->drawButton("Confirm Route", 630.0f, 662.0f, 170.0f, 42.0f,
+                                 hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
+        }
     }
 
     renderer->drawPanel(20.0f, 570.0f, 780.0f, 80.0f, "");
@@ -544,6 +707,7 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
         animController->setSnapshotList(nullptr);
         LevelManager::freeMission(currentMission);
         currentMission = nullptr;
+        scoreManager->startNonRouteMission();
         currentScreen = SCREEN_CAMPAIGN;
         return;
     }
@@ -632,6 +796,51 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
             }
             return;
         }
+    } else if (currentMission->algorithmType == ALGO_DIJKSTRA) {
+        if (hitTest(20.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            questionFeedback = 0;
+            scoreManager->markAssisted();
+            animController->stepForward();
+            return;
+        }
+        if (hitTest(174.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            questionFeedback = 0;
+            scoreManager->markAssisted();
+            animController->startRun();
+            return;
+        }
+
+        const StateSnapshot* snap = animController->currentSnapshot();
+        bool sinkSettled = false;
+        if (snap != nullptr) {
+            for (int i = 0; i < snap->visitedCount; ++i) {
+                if (snap->visitedVertices[i] == currentMission->endVertex) {
+                    sinkSettled = true;
+                    break;
+                }
+            }
+        }
+
+        if ((sinkSettled || animController->isFinished()) &&
+            hitTest(630.0f, 662.0f, 170.0f, 42.0f, pos)) {
+            if (snap != nullptr) {
+                int pathBuf[MAX_V];
+                int pathLen = GraphAlgorithms::reconstructPath(
+                    snap->parentMap, currentMission->startVertex, currentMission->endVertex, pathBuf);
+                int reportedDist = snap->distances[currentMission->endVertex];
+                ValidationResult vr = Validator::validateShortestPath(
+                    pathBuf, pathLen, reportedDist,
+                    currentMission->graph, currentMission->startVertex, currentMission->endVertex,
+                    currentMission->referenceAnswer);
+                lastValid = vr.valid && !scoreManager->isOver();
+                lastStars = scoreManager->computeStars(
+                    vr.valid, vr.optimal, reportedDist,
+                    currentMission->referenceAnswer->totalCost, scoreManager->getMistakes());
+                scoreManager->setStars(currentAct, currentMissionNum, lastStars);
+                currentScreen = SCREEN_RESULT;
+            }
+            return;
+        }
     }
 
     if (hitTest(20.0f, 80.0f, 780.0f, 480.0f, pos)) {
@@ -676,6 +885,49 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
             } else {
                 animController->stepForward();
             }
+        } else if (currentMission->algorithmType == ALGO_DIJKSTRA && hit >= 0 && !animController->isFinished()) {
+            int foundIdx = -1;
+            int expectedV = -1;
+            int total = animController->getTotalCount();
+            for (int i = animController->getCurrentIndex() + 1; i < total; ++i) {
+                const StateSnapshot* nextSnap = animController->getSnapshotAt(i);
+                if (nextSnap != nullptr && nextSnap->stepType == STEP_SETTLE) {
+                    foundIdx = i;
+                    expectedV = nextSnap->highlightVertex;
+                    break;
+                }
+            }
+            if (foundIdx >= 0) {
+                if (hit == expectedV) {
+                    questionFeedback = 0;
+                    wrongFlashVertex = -1;
+                    int stopIdx = foundIdx;
+                    for (int i = foundIdx + 1; i < total; ++i) {
+                        const StateSnapshot* afterSnap = animController->getSnapshotAt(i);
+                        if (afterSnap != nullptr &&
+                            (afterSnap->stepType == STEP_SETTLE || afterSnap->stepType == STEP_DONE)) {
+                            break;
+                        }
+                        stopIdx = i;
+                    }
+                    while (animController->getCurrentIndex() < stopIdx) {
+                        animController->stepForward();
+                    }
+                } else {
+                    scoreManager->addMistake();
+                    wrongFlashVertex = hit;
+                    wrongFlashTimer = 0.6f;
+                    questionFeedback = 2;
+                    if (scoreManager->isOver()) {
+                        heatFailed = true;
+                        lastValid = false;
+                        lastStars = 0;
+                        currentScreen = SCREEN_RESULT;
+                    }
+                }
+            } else {
+                animController->stepForward();
+            }
         }
     }
 }
@@ -693,15 +945,23 @@ void UIController::drawResult(sf::Vector2f mousePos) {
         starGraphic = "***";
     }
 
-    char starLine[64];
-    std::snprintf(starLine, sizeof(starLine), "Stars: %d/3   %s   (Mistakes: %d)",
-                  lastStars, starGraphic, scoreManager->getMistakes());
-    renderer->drawText(starLine, 420.0f, 145.0f, 28, sf::Color(218, 165, 32));
+    char starLine[80];
+    if (heatFailed) {
+        std::snprintf(starLine, sizeof(starLine), "Heat limit reached!  Stars: 0/3  ...  (Mistakes: %d)",
+                      scoreManager->getMistakes());
+    } else {
+        std::snprintf(starLine, sizeof(starLine), "Stars: %d/3   %s   (Mistakes: %d)",
+                      lastStars, starGraphic, scoreManager->getMistakes());
+    }
+    renderer->drawText(starLine, 380.0f, 145.0f, 26, sf::Color(218, 165, 32));
 
     renderer->drawPanel(180.0f, 210.0f, 920.0f, 330.0f, "Reference Answer & Explanation");
     if (currentMission != nullptr && currentMission->algorithmType == ALGO_BFS_DFS) {
         renderer->drawText("BFS Order: A, B, C, D, E   |   DFS Order: A, B, D, C, E   |   Components: 2   |   Cycle: Yes",
                            206.0f, 264.0f, 19, sf::Color(235, 240, 248));
+    } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_DIJKSTRA) {
+        renderer->drawText("Optimal Path: Vault -> A -> D -> C -> F -> Airfield   |   Total Cost: 14",
+                           206.0f, 264.0f, 20, sf::Color(235, 240, 248));
     } else {
         renderer->drawText("Reference Answers:  Q1 = 3 (deg B)   |   Q2 = E (neighbour of F)   |   Q3 = 7 (edges)",
                            206.0f, 264.0f, 20, sf::Color(235, 240, 248));
@@ -720,6 +980,7 @@ void UIController::handleResultClick(sf::Vector2f pos) {
         animController->setSnapshotList(nullptr);
         LevelManager::freeMission(currentMission);
         currentMission = nullptr;
+        scoreManager->startNonRouteMission();
         currentScreen = SCREEN_CAMPAIGN;
     } else if (hitTest(680.0f, 590.0f, 260.0f, 54.0f, pos)) {
         resetLevelState();

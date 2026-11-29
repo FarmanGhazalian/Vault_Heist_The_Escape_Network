@@ -18,6 +18,7 @@ static void initReferenceAnswer(ReferenceAnswer* ref) {
         ref->mstEdges[i] = -1;
         ref->bfsOrder[i] = -1;
         ref->dfsOrder[i] = -1;
+        ref->settleOrder[i] = -1;
     }
     for (int i = 0; i < 3; ++i) {
         ref->questionAnswers[i] = -1;
@@ -32,6 +33,7 @@ static void initReferenceAnswer(ReferenceAnswer* ref) {
     ref->componentCount = 0;
     ref->cycleExists = false;
     ref->cycleEdgeId = -1;
+    ref->settleOrderLength = 0;
 }
 
 static void computeDegreesFromGraph(const Graph* g, int* degrees) {
@@ -135,6 +137,55 @@ static MissionData* buildMission1_2() {
     return m;
 }
 
+static MissionData* buildMission2_1() {
+    const int V_COUNT = 8;
+    const int E_COUNT = 11;
+    const char* V_LABELS[V_COUNT] = {"Vault", "A", "B", "C", "D", "E", "F", "Airfield"};
+    const float V_X[V_COUNT] = {90.0f, 230.0f, 230.0f, 410.0f, 410.0f, 410.0f, 590.0f, 725.0f};
+    const float V_Y[V_COUNT] = {300.0f, 155.0f, 445.0f, 140.0f, 300.0f, 460.0f, 215.0f, 340.0f};
+    const int E_FROM[E_COUNT] = {0, 0, 1, 1, 2, 2, 3, 4, 4, 5, 6};
+    const int E_TO[E_COUNT] = {1, 2, 3, 4, 4, 5, 6, 3, 6, 7, 7};
+    const int E_WEIGHT[E_COUNT] = {2, 5, 8, 4, 1, 4, 2, 3, 7, 6, 3};
+    const int REF_PATH[6] = {0, 1, 4, 3, 6, 7};
+    const int REF_SETTLE[8] = {0, 1, 2, 4, 3, 5, 6, 7};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(true);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], E_WEIGHT[i], 0);
+    }
+
+    copyStr(m->missionTitle, 64, "2.1 Fastest Escape");
+    copyStr(m->missionText, 512,
+            "Find the fastest escape from the Vault to the Airfield. Click the unsettled vertex "
+            "with the smallest tentative distance, then confirm the shortest path.");
+    m->algorithmType = ALGO_DIJKSTRA;
+    m->startVertex = 0;
+    m->endVertex = 7;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    m->referenceAnswer->pathLength = 6;
+    for (int i = 0; i < 6; ++i) {
+        m->referenceAnswer->pathVertices[i] = REF_PATH[i];
+    }
+    m->referenceAnswer->totalCost = 14;
+    m->referenceAnswer->settleOrderLength = 8;
+    for (int i = 0; i < 8; ++i) {
+        m->referenceAnswer->settleOrder[i] = REF_SETTLE[i];
+    }
+    copyStr(m->referenceAnswer->explanation, 512,
+            "Dijkstra (O((V+E) log V) with a binary min-heap) settles vertices in increasing order of shortest "
+            "distance: Vault(0), A(2), B(5), D(6), C(9), E(9), F(11), Airfield(14). "
+            "The optimal route Vault -> A -> D -> C -> F -> Airfield costs 14, beating the 3-hop route (15).");
+
+    return m;
+}
+
 static MissionData* buildPlaceholderMission(int act, int mission) {
     MissionData* m = new MissionData;
     m->graph = new Graph(false);
@@ -172,6 +223,9 @@ MissionData* LevelManager::loadMission(int act, int mission) {
     }
     if (act == 1 && mission == 2) {
         return buildMission1_2();
+    }
+    if (act == 2 && mission == 1) {
+        return buildMission2_1();
     }
     return buildPlaceholderMission(act, mission);
 }

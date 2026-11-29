@@ -18,6 +18,13 @@ public:
                                               const int* parentMap,
                                               int startVertex,
                                               const ReferenceAnswer* ref);
+    static ValidationResult validateShortestPath(const int* path,
+                                                 int pathLen,
+                                                 int reportedDistance,
+                                                 Graph* g,
+                                                 int source,
+                                                 int target,
+                                                 const ReferenceAnswer* ref);
 };
 
 #endif

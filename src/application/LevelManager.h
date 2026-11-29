@@ -32,6 +32,8 @@ struct ReferenceAnswer {
     int componentCount;
     bool cycleExists;
     int cycleEdgeId;
+    int settleOrder[MAX_V];
+    int settleOrderLength;
 };
 
 struct MissionData {

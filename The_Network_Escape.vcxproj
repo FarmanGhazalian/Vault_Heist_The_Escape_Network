@@ -19,12 +19,27 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\application\LevelManager.cpp" />
+    <ClCompile Include="src\application\ScoreManager.cpp" />
+    <ClCompile Include="src\application\Validator.cpp" />
     <ClCompile Include="src\domain\Graph.cpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\presentation\AnimController.cpp" />
+    <ClCompile Include="src\presentation\Renderer.cpp" />
+    <ClCompile Include="src\presentation\StatePanel.cpp" />
+    <ClCompile Include="src\presentation\UIController.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\application\LevelManager.h" />
+    <ClInclude Include="src\application\ScoreManager.h" />
+    <ClInclude Include="src\application\Validator.h" />
     <ClInclude Include="src\domain\Graph.h" />
     <ClInclude Include="src\domain\GraphAlgorithms.h" />
     <ClInclude Include="src\domain\StateSnapshot.h" />
+    <ClInclude Include="src\presentation\AnimController.h" />
+    <ClInclude Include="src\presentation\Renderer.h" />
+    <ClInclude Include="src\presentation\StatePanel.h" />
+    <ClInclude Include="src\presentation\UIController.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

@@ -1,5 +1,6 @@
 #include "Renderer.h"
 #include <iostream>
+#include <cmath>
 
 Renderer::Renderer() : fontLoaded(false) {
 }
@@ -35,6 +36,25 @@ void Renderer::display() {
     window.display();
 }
 
+sf::Color Renderer::colorForState(int visualState) const {
+    if (visualState == VS_CURRENT) {
+        return sf::Color(218, 165, 32);
+    }
+    if (visualState == VS_FRONTIER) {
+        return sf::Color(70, 130, 180);
+    }
+    if (visualState == VS_VISITED) {
+        return sf::Color(95, 158, 160);
+    }
+    if (visualState == VS_ACCEPTED) {
+        return sf::Color(34, 139, 34);
+    }
+    if (visualState == VS_REJECTED) {
+        return sf::Color(220, 20, 60);
+    }
+    return sf::Color(128, 128, 128);
+}
+
 void Renderer::drawText(const char* str, float x, float y, int size, sf::Color color) {
     if (!fontLoaded || str == nullptr) {
         return;
@@ -54,8 +74,27 @@ void Renderer::drawButton(const char* label, float x, float y, float w, float h,
     window.draw(rect);
 
     if (fontLoaded && label != nullptr) {
-        sf::Text text(font, label, 22u);
+        sf::Text text(font, label, 20u);
         text.setFillColor(sf::Color(235, 240, 248));
+        sf::FloatRect bounds = text.getLocalBounds();
+        float tx = x + (w - bounds.size.x) * 0.5f - bounds.position.x;
+        float ty = y + (h - bounds.size.y) * 0.5f - bounds.position.y;
+        text.setPosition({tx, ty});
+        window.draw(text);
+    }
+}
+
+void Renderer::drawDisabledButton(const char* label, float x, float y, float w, float h) {
+    sf::RectangleShape rect({w, h});
+    rect.setPosition({x, y});
+    rect.setFillColor(sf::Color(55, 58, 64));
+    rect.setOutlineThickness(1.5f);
+    rect.setOutlineColor(sf::Color(95, 98, 105));
+    window.draw(rect);
+
+    if (fontLoaded && label != nullptr) {
+        sf::Text text(font, label, 18u);
+        text.setFillColor(sf::Color(150, 155, 162));
         sf::FloatRect bounds = text.getLocalBounds();
         float tx = x + (w - bounds.size.x) * 0.5f - bounds.position.x;
         float ty = y + (h - bounds.size.y) * 0.5f - bounds.position.y;
@@ -116,4 +155,134 @@ void Renderer::drawMissionTile(const char* label, float x, float y, float w, flo
     sf::FloatRect sb = statusText.getLocalBounds();
     statusText.setPosition({x + w - sb.size.x - 18.0f - sb.position.x, y + 48.0f});
     window.draw(statusText);
+}
+
+void Renderer::drawPanel(float x, float y, float w, float h, const char* title) {
+    sf::RectangleShape panel({w, h});
+    panel.setPosition({x, y});
+    panel.setFillColor(sf::Color(24, 30, 42));
+    panel.setOutlineThickness(2.0f);
+    panel.setOutlineColor(sf::Color(60, 82, 110));
+    window.draw(panel);
+
+    if (fontLoaded && title != nullptr && title[0] != '\0') {
+        sf::Text t(font, title, 20u);
+        t.setFillColor(sf::Color(218, 165, 32));
+        t.setPosition({x + 14.0f, y + 10.0f});
+        window.draw(t);
+    }
+}
+
+void Renderer::drawVertex(float x, float y, float radius, const char* label, int visualState) {
+    sf::Color fill = colorForState(visualState);
+    sf::CircleShape circle(radius);
+    circle.setOrigin({radius, radius});
+    circle.setPosition({x, y});
+    circle.setFillColor(fill);
+
+    if (visualState == VS_CURRENT) {
+        circle.setOutlineThickness(4.5f);
+        circle.setOutlineColor(sf::Color(255, 235, 150));
+    } else if (visualState == VS_FRONTIER) {
+        circle.setOutlineThickness(3.5f);
+        circle.setOutlineColor(sf::Color(150, 210, 255));
+    } else if (visualState == VS_ACCEPTED) {
+        circle.setOutlineThickness(3.5f);
+        circle.setOutlineColor(sf::Color(140, 240, 140));
+    } else if (visualState == VS_REJECTED) {
+        circle.setOutlineThickness(3.5f);
+        circle.setOutlineColor(sf::Color(255, 130, 150));
+    } else {
+        circle.setOutlineThickness(2.0f);
+        circle.setOutlineColor(sf::Color(220, 225, 235));
+    }
+    window.draw(circle);
+
+    if (!fontLoaded) {
+        return;
+    }
+
+    if (label != nullptr) {
+        sf::Text text(font, label, 20u);
+        text.setFillColor(sf::Color(255, 255, 255));
+        sf::FloatRect b = text.getLocalBounds();
+        text.setPosition({x - b.size.x * 0.5f - b.position.x, y - b.size.y * 0.5f - b.position.y});
+        window.draw(text);
+    }
+
+    const char* badge = nullptr;
+    if (visualState == VS_VISITED) {
+        badge = "v";
+    } else if (visualState == VS_ACCEPTED) {
+        badge = "OK";
+    } else if (visualState == VS_REJECTED) {
+        badge = "X";
+    }
+    if (badge != nullptr) {
+        sf::Text bt(font, badge, 14u);
+        bt.setFillColor(sf::Color(255, 255, 255));
+        bt.setPosition({x + radius + 4.0f, y - radius});
+        window.draw(bt);
+    }
+}
+
+void Renderer::drawEdge(float x1, float y1, float x2, float y2, int visualState, const char* weightLabel) {
+    float dx = x2 - x1;
+    float dy = y2 - y1;
+    float len = std::sqrt(dx * dx + dy * dy);
+    if (len < 1.0f) {
+        return;
+    }
+    float angle = std::atan2(dy, dx);
+    sf::Color col = colorForState(visualState);
+    float thickness = (visualState == VS_ACCEPTED || visualState == VS_CURRENT) ? 5.0f : 3.0f;
+
+    if (visualState == VS_FRONTIER) {
+        float dashLen = 10.0f;
+        float gapLen = 8.0f;
+        float pos = 0.0f;
+        float ux = dx / len;
+        float uy = dy / len;
+        while (pos < len) {
+            float seg = (pos + dashLen < len) ? dashLen : (len - pos);
+            sf::RectangleShape dash({seg, thickness});
+            dash.setOrigin({0.0f, thickness * 0.5f});
+            dash.setPosition({x1 + ux * pos, y1 + uy * pos});
+            dash.setRotation(sf::radians(angle));
+            dash.setFillColor(col);
+            window.draw(dash);
+            pos += dashLen + gapLen;
+        }
+    } else {
+        sf::RectangleShape line({len, thickness});
+        line.setOrigin({0.0f, thickness * 0.5f});
+        line.setPosition({x1, y1});
+        line.setRotation(sf::radians(angle));
+        line.setFillColor(col);
+        window.draw(line);
+    }
+
+    if (!fontLoaded) {
+        return;
+    }
+
+    float mx = (x1 + x2) * 0.5f;
+    float my = (y1 + y2) * 0.5f;
+    if (weightLabel != nullptr && weightLabel[0] != '\0') {
+        sf::Text wt(font, weightLabel, 15u);
+        wt.setFillColor(sf::Color(235, 240, 248));
+        wt.setPosition({mx + 4.0f, my - 18.0f});
+        window.draw(wt);
+    }
+    if (visualState == VS_ACCEPTED) {
+        sf::Text tag(font, "OK", 14u);
+        tag.setFillColor(sf::Color(140, 240, 140));
+        tag.setPosition({mx - 10.0f, my + 2.0f});
+        window.draw(tag);
+    } else if (visualState == VS_REJECTED) {
+        sf::Text tag(font, "X", 14u);
+        tag.setFillColor(sf::Color(255, 130, 150));
+        tag.setPosition({mx - 6.0f, my + 2.0f});
+        window.draw(tag);
+    }
 }

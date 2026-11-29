@@ -1,0 +1,159 @@
+#include "LevelManager.h"
+
+static void copyStr(char* dst, int maxLen, const char* src) {
+    int i = 0;
+    if (src != nullptr) {
+        while (src[i] != '\0' && i < maxLen - 1) {
+            dst[i] = src[i];
+            ++i;
+        }
+    }
+    dst[i] = '\0';
+}
+
+static void initReferenceAnswer(ReferenceAnswer* ref) {
+    for (int i = 0; i < MAX_V; ++i) {
+        ref->degrees[i] = 0;
+        ref->pathVertices[i] = -1;
+        ref->mstEdges[i] = -1;
+    }
+    for (int i = 0; i < 3; ++i) {
+        ref->questionAnswers[i] = -1;
+    }
+    ref->explanation[0] = '\0';
+    ref->pathLength = 0;
+    ref->totalCost = 0;
+    ref->mstEdgeCount = 0;
+    ref->flowValue = 0;
+}
+
+static void computeDegreesFromGraph(const Graph* g, int* degrees) {
+    for (int v = 0; v < g->vertexCount(); ++v) {
+        int count = 0;
+        AdjNode* curr = g->getNeighbours(v);
+        while (curr != nullptr) {
+            ++count;
+            curr = curr->next;
+        }
+        degrees[v] = count;
+    }
+}
+
+static MissionData* buildMission1_1() {
+    const int V_COUNT = 6;
+    const int E_COUNT = 7;
+    const char* V_LABELS[V_COUNT] = {"A", "B", "C", "D", "E", "F"};
+    const float V_X[V_COUNT] = {150.0f, 330.0f, 280.0f, 520.0f, 500.0f, 680.0f};
+    const float V_Y[V_COUNT] = {180.0f, 140.0f, 360.0f, 170.0f, 380.0f, 340.0f};
+    const int E_FROM[E_COUNT] = {0, 0, 1, 1, 2, 3, 4};
+    const int E_TO[E_COUNT] = {1, 2, 2, 3, 4, 4, 5};
+    const int Q_ANSWERS[3] = {2, 2, 2};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(false);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], 1, 0);
+    }
+
+    copyStr(m->missionTitle, 64, "1.1 Map the City");
+    copyStr(m->missionText, 512,
+            "Inspect the city district network. Click vertices to check their degree and neighbours, "
+            "switch between List/Matrix/Edges in the State Panel, and answer the 3 questions.");
+    m->algorithmType = ALGO_REPRESENTATION;
+    m->startVertex = 0;
+    m->endVertex = 5;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    for (int i = 0; i < 3; ++i) {
+        m->referenceAnswer->questionAnswers[i] = Q_ANSWERS[i];
+    }
+    copyStr(m->referenceAnswer->explanation, 512,
+            "Adjacency List stores only existing edges (O(V+E) space), ideal for sparse city networks. "
+            "Adjacency Matrix uses O(V^2) space for O(1) edge lookup. "
+            "Edge List stores all edges as pairs (O(E) space), useful for Kruskal's MST.");
+
+    return m;
+}
+
+static MissionData* buildPlaceholderMission(int act, int mission) {
+    MissionData* m = new MissionData;
+    m->graph = new Graph(false);
+    m->graph->addVertex("A", 200.0f, 260.0f);
+    m->graph->addVertex("B", 410.0f, 180.0f);
+    m->graph->addVertex("C", 600.0f, 320.0f);
+    m->graph->addEdge(0, 1, 1, 0);
+    m->graph->addEdge(1, 2, 1, 0);
+
+    m->missionTitle[0] = static_cast<char>('0' + act);
+    m->missionTitle[1] = '.';
+    m->missionTitle[2] = static_cast<char>('0' + mission);
+    m->missionTitle[3] = ' ';
+    m->missionTitle[4] = '\0';
+    copyStr(m->missionTitle + 4, 60, "Coming Soon");
+
+    copyStr(m->missionText, 512, "TODO: implemented in a later slice.");
+    m->algorithmType = ALGO_BFS_DFS;
+    m->startVertex = 0;
+    m->endVertex = 2;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    copyStr(m->referenceAnswer->explanation, 512, "TODO: implemented in a later slice.");
+    return m;
+}
+
+MissionData* LevelManager::loadMission(int act, int mission) {
+    if (act < 1 || act > 5 || mission < 1 || mission > 2) {
+        return nullptr;
+    }
+    if (act == 1 && mission == 1) {
+        return buildMission1_1();
+    }
+    return buildPlaceholderMission(act, mission);
+}
+
+void LevelManager::freeMission(MissionData* m) {
+    if (m == nullptr) {
+        return;
+    }
+    delete m->graph;
+    delete m->referenceAnswer;
+    delete m;
+}
+
+const char* LevelManager::getQuestionText(int index) {
+    const char* questions[3] = {
+        "1. What is the degree of vertex B?",
+        "2. Which vertex is a neighbour of F?",
+        "3. How many edges are in this graph?"
+    };
+    if (index < 0 || index >= 3) {
+        return "";
+    }
+    return questions[index];
+}
+
+int LevelManager::getQuestionOptionCount(int index) {
+    if (index < 0 || index >= 3) {
+        return 0;
+    }
+    return 4;
+}
+
+const char* LevelManager::getOptionText(int questionIndex, int optionIndex) {
+    const char* options[3][4] = {
+        {"1", "2", "3", "4"},
+        {"A", "C", "E", "D"},
+        {"5", "6", "7", "8"}
+    };
+    if (questionIndex < 0 || questionIndex >= 3 || optionIndex < 0 || optionIndex >= 4) {
+        return "";
+    }
+    return options[questionIndex][optionIndex];
+}

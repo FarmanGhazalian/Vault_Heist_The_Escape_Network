@@ -13,8 +13,14 @@ public:
     void setStars(int act, int mission, int starCount);
     void resetCampaign();
 
+    void addMistake();
+    void resetMistakes();
+    int getMistakes() const;
+    int computeStars(bool valid, int mistakeCount) const;
+
 private:
     int stars[6][3];
+    int mistakes;
 };
 
 #endif

@@ -1,6 +1,6 @@
 #include "ScoreManager.h"
 
-ScoreManager::ScoreManager() {
+ScoreManager::ScoreManager() : mistakes(0) {
     resetCampaign();
 }
 
@@ -11,6 +11,7 @@ void ScoreManager::resetCampaign() {
         }
     }
     stars[1][1] = STARS_UNLOCKED;
+    mistakes = 0;
 }
 
 int ScoreManager::getStars(int act, int mission) const {
@@ -44,4 +45,29 @@ void ScoreManager::setStars(int act, int mission, int starCount) {
             stars[act + 1][1] = STARS_UNLOCKED;
         }
     }
+}
+
+void ScoreManager::addMistake() {
+    ++mistakes;
+}
+
+void ScoreManager::resetMistakes() {
+    mistakes = 0;
+}
+
+int ScoreManager::getMistakes() const {
+    return mistakes;
+}
+
+int ScoreManager::computeStars(bool valid, int mistakeCount) const {
+    if (!valid) {
+        return 0;
+    }
+    if (mistakeCount <= 0) {
+        return 3;
+    }
+    if (mistakeCount == 1) {
+        return 2;
+    }
+    return 1;
 }

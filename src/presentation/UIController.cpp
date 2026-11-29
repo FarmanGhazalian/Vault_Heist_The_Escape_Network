@@ -1,13 +1,94 @@
 #include "UIController.h"
+#include "../application/Validator.h"
 #include <iostream>
 #include <optional>
+#include <cstdio>
 
 UIController::UIController(Renderer* renderer, ScoreManager* scoreManager)
-    : renderer(renderer), scoreManager(scoreManager), currentScreen(SCREEN_MENU) {
+    : renderer(renderer),
+      scoreManager(scoreManager),
+      animController(new AnimController()),
+      statePanel(new StatePanel()),
+      currentMission(nullptr),
+      currentScreen(SCREEN_MENU),
+      currentAct(1),
+      currentMissionNum(1),
+      selectedVertex(-1),
+      activeTab(0),
+      currentQuestion(0),
+      questionFeedback(0),
+      lastStars(0),
+      lastValid(false) {
+    for (int i = 0; i < 3; ++i) {
+        playerAnswers[i] = -1;
+    }
+}
+
+UIController::~UIController() {
+    LevelManager::freeMission(currentMission);
+    currentMission = nullptr;
+    delete statePanel;
+    delete animController;
 }
 
 bool UIController::hitTest(float x, float y, float w, float h, sf::Vector2f pos) const {
     return pos.x >= x && pos.x <= x + w && pos.y >= y && pos.y <= y + h;
+}
+
+void UIController::resetLevelState() {
+    selectedVertex = -1;
+    activeTab = 0;
+    currentQuestion = 0;
+    questionFeedback = 0;
+    for (int i = 0; i < 3; ++i) {
+        playerAnswers[i] = -1;
+    }
+    scoreManager->resetMistakes();
+    animController->restart();
+}
+
+void UIController::openMission(int act, int mission) {
+    LevelManager::freeMission(currentMission);
+    currentMission = LevelManager::loadMission(act, mission);
+    if (currentMission == nullptr) {
+        return;
+    }
+    currentAct = act;
+    currentMissionNum = mission;
+    resetLevelState();
+    currentScreen = SCREEN_LEVEL;
+}
+
+void UIController::drawWrappedText(const char* text, float x, float y, int maxChars, int fontSize, sf::Color color) {
+    if (text == nullptr || text[0] == '\0') {
+        return;
+    }
+    char line[128];
+    int pos = 0;
+    float curY = y;
+    while (text[pos] != '\0') {
+        int len = 0;
+        int lastSpace = -1;
+        while (text[pos + len] != '\0' && len < maxChars && len < 126) {
+            if (text[pos + len] == ' ') {
+                lastSpace = len;
+            }
+            ++len;
+        }
+        if (text[pos + len] != '\0' && lastSpace > 0) {
+            len = lastSpace;
+        }
+        for (int i = 0; i < len; ++i) {
+            line[i] = text[pos + i];
+        }
+        line[len] = '\0';
+        renderer->drawText(line, x, curY, fontSize, color);
+        curY += static_cast<float>(fontSize + 6);
+        pos += len;
+        while (text[pos] == ' ') {
+            ++pos;
+        }
+    }
 }
 
 void UIController::run() {
@@ -25,6 +106,10 @@ void UIController::run() {
                         handleCampaignClick(clickPos);
                     } else if (currentScreen == SCREEN_INSTRUCTIONS) {
                         handleInstructionsClick(clickPos);
+                    } else if (currentScreen == SCREEN_LEVEL) {
+                        handleLevelClick(clickPos);
+                    } else if (currentScreen == SCREEN_RESULT) {
+                        handleResultClick(clickPos);
                     }
                 }
             }
@@ -42,6 +127,10 @@ void UIController::run() {
             drawCampaign(mousePos);
         } else if (currentScreen == SCREEN_INSTRUCTIONS) {
             drawInstructions(mousePos);
+        } else if (currentScreen == SCREEN_LEVEL) {
+            drawLevel(mousePos);
+        } else if (currentScreen == SCREEN_RESULT) {
+            drawResult(mousePos);
         }
         renderer->display();
     }
@@ -136,10 +225,291 @@ void UIController::handleCampaignClick(sf::Vector2f pos) {
                 int actNum = a + 1;
                 int missionNum = m + 1;
                 if (scoreManager->isUnlocked(actNum, missionNum)) {
-                    std::cout << "Selected mission " << actNum << "." << missionNum << "\n";
+                    openMission(actNum, missionNum);
                 }
                 return;
             }
         }
+    }
+}
+
+void UIController::drawLevel(sf::Vector2f mousePos) {
+    if (currentMission == nullptr || currentMission->graph == nullptr) {
+        return;
+    }
+
+    renderer->drawButton("Back", 20.0f, 12.0f, 110.0f, 38.0f, hitTest(20.0f, 12.0f, 110.0f, 38.0f, mousePos));
+    renderer->drawText(currentMission->missionTitle, 150.0f, 14.0f, 28, sf::Color(218, 165, 32));
+
+    renderer->drawPanel(20.0f, 80.0f, 780.0f, 480.0f, "City Network");
+
+    Graph* g = currentMission->graph;
+    for (int e = 0; e < g->edgeCount(); ++e) {
+        const Edge* edge = g->getEdge(e);
+        const Vertex* vf = g->getVertex(edge->from);
+        const Vertex* vt = g->getVertex(edge->to);
+        if (vf != nullptr && vt != nullptr) {
+            renderer->drawEdge(vf->x, vf->y, vt->x, vt->y, VS_UNVISITED, "");
+        }
+    }
+
+    for (int v = 0; v < g->vertexCount(); ++v) {
+        const Vertex* vert = g->getVertex(v);
+        if (vert != nullptr) {
+            int vs = (v == selectedVertex) ? VS_CURRENT : VS_UNVISITED;
+            renderer->drawVertex(vert->x, vert->y, 24.0f, vert->label, vs);
+        }
+    }
+
+    if (selectedVertex >= 0 && selectedVertex < g->vertexCount()) {
+        const Vertex* sv = g->getVertex(selectedVertex);
+        char info[128];
+        int deg = 0;
+        char nbrs[64];
+        int nPos = 0;
+        AdjNode* curr = g->getNeighbours(selectedVertex);
+        while (curr != nullptr) {
+            ++deg;
+            const Vertex* nv = g->getVertex(curr->to);
+            if (nv != nullptr && nPos < 56) {
+                if (nPos > 0) {
+                    nbrs[nPos++] = ',';
+                    nbrs[nPos++] = ' ';
+                }
+                int k = 0;
+                while (nv->label[k] != '\0' && nPos < 62) {
+                    nbrs[nPos++] = nv->label[k++];
+                }
+            }
+            curr = curr->next;
+        }
+        nbrs[nPos] = '\0';
+        std::snprintf(info, sizeof(info), "Selected %s | Degree: %d | Neighbours: %s",
+                      sv->label, deg, (nPos > 0) ? nbrs : "None");
+        renderer->drawText(info, 36.0f, 524.0f, 18, sf::Color(218, 165, 32));
+    } else {
+        renderer->drawText("Click a vertex to inspect its degree and neighbours.", 36.0f, 524.0f, 17, sf::Color(160, 172, 188));
+    }
+
+    renderer->drawButton("List", 820.0f, 80.0f, 140.0f, 34.0f,
+                         activeTab == 0 || hitTest(820.0f, 80.0f, 140.0f, 34.0f, mousePos));
+    renderer->drawButton("Matrix", 970.0f, 80.0f, 140.0f, 34.0f,
+                         activeTab == 1 || hitTest(970.0f, 80.0f, 140.0f, 34.0f, mousePos));
+    renderer->drawButton("Edges", 1120.0f, 80.0f, 140.0f, 34.0f,
+                         activeTab == 2 || hitTest(1120.0f, 80.0f, 140.0f, 34.0f, mousePos));
+
+    char lineBuf[8][80];
+    const char* linePtrs[8];
+    int lineCount = 0;
+
+    if (activeTab == 0) {
+        int vc = g->vertexCount();
+        for (int v = 0; v < vc && lineCount < 8; ++v) {
+            const Vertex* vert = g->getVertex(v);
+            int p = std::snprintf(lineBuf[lineCount], 80, "%s:", vert->label);
+            AdjNode* curr = g->getNeighbours(v);
+            while (curr != nullptr && p < 74) {
+                const Vertex* nv = g->getVertex(curr->to);
+                if (nv != nullptr) {
+                    p += std::snprintf(lineBuf[lineCount] + p, 80 - p, " %s", nv->label);
+                }
+                curr = curr->next;
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+        }
+        statePanel->draw(renderer, 820.0f, 120.0f, 440.0f, 232.0f, "Adjacency List", linePtrs, lineCount);
+    } else if (activeTab == 1) {
+        int vc = g->vertexCount();
+        int p = std::snprintf(lineBuf[0], 80, "   ");
+        for (int j = 0; j < vc && p < 74; ++j) {
+            p += std::snprintf(lineBuf[0] + p, 80 - p, " %s", g->getVertex(j)->label);
+        }
+        linePtrs[0] = lineBuf[0];
+        lineCount = 1;
+
+        for (int i = 0; i < vc && lineCount < 8; ++i) {
+            int row[MAX_V];
+            for (int j = 0; j < vc; ++j) {
+                row[j] = 0;
+            }
+            AdjNode* curr = g->getNeighbours(i);
+            while (curr != nullptr) {
+                row[curr->to] = 1;
+                curr = curr->next;
+            }
+            int rp = std::snprintf(lineBuf[lineCount], 80, "%s: ", g->getVertex(i)->label);
+            for (int j = 0; j < vc && rp < 74; ++j) {
+                rp += std::snprintf(lineBuf[lineCount] + rp, 80 - rp, " %d", row[j]);
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+        }
+        statePanel->draw(renderer, 820.0f, 120.0f, 440.0f, 232.0f, "Adjacency Matrix", linePtrs, lineCount);
+    } else {
+        int ec = g->edgeCount();
+        int idx = 0;
+        while (idx < ec && lineCount < 8) {
+            int p = 0;
+            for (int k = 0; k < 2 && idx < ec; ++k, ++idx) {
+                const Edge* ed = g->getEdge(idx);
+                const Vertex* vf = g->getVertex(ed->from);
+                const Vertex* vt = g->getVertex(ed->to);
+                if (vf != nullptr && vt != nullptr && p < 70) {
+                    p += std::snprintf(lineBuf[lineCount] + p, 80 - p, "(%s,%s)  ", vf->label, vt->label);
+                }
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+        }
+        statePanel->draw(renderer, 820.0f, 120.0f, 440.0f, 232.0f, "Edge List", linePtrs, lineCount);
+    }
+
+    if (currentMission->algorithmType == ALGO_REPRESENTATION) {
+        renderer->drawPanel(820.0f, 364.0f, 440.0f, 196.0f, "Knowledge Check");
+        renderer->drawText(LevelManager::getQuestionText(currentQuestion), 836.0f, 400.0f, 18, sf::Color(235, 240, 248));
+
+        for (int opt = 0; opt < 4; ++opt) {
+            float bx = (opt % 2 == 0) ? 836.0f : 1048.0f;
+            float by = (opt < 2) ? 436.0f : 484.0f;
+            renderer->drawButton(LevelManager::getOptionText(currentQuestion, opt),
+                                 bx, by, 196.0f, 38.0f, hitTest(bx, by, 196.0f, 38.0f, mousePos));
+        }
+
+        if (questionFeedback == 2) {
+            renderer->drawText("Wrong X - try again", 836.0f, 530.0f, 17, sf::Color(220, 20, 60));
+        } else if (questionFeedback == 1) {
+            renderer->drawText("Correct", 836.0f, 530.0f, 17, sf::Color(34, 139, 34));
+        }
+    } else {
+        renderer->drawPanel(820.0f, 364.0f, 440.0f, 196.0f, "Mission Status");
+        renderer->drawText("TODO: implemented in a later slice.", 836.0f, 420.0f, 18, sf::Color(200, 210, 224));
+    }
+
+    renderer->drawPanel(20.0f, 570.0f, 780.0f, 80.0f, "");
+    drawWrappedText(currentMission->missionText, 34.0f, 582.0f, 74, 17, sf::Color(220, 228, 240));
+
+    renderer->drawDisabledButton("Step (N/A)", 20.0f, 662.0f, 140.0f, 42.0f);
+    renderer->drawDisabledButton("Run (N/A)", 174.0f, 662.0f, 140.0f, 42.0f);
+    renderer->drawButton("Restart", 328.0f, 662.0f, 140.0f, 42.0f, hitTest(328.0f, 662.0f, 140.0f, 42.0f, mousePos));
+
+    char mistakeBuf[32];
+    std::snprintf(mistakeBuf, sizeof(mistakeBuf), "Mistakes: %d", scoreManager->getMistakes());
+    renderer->drawText(mistakeBuf, 500.0f, 670.0f, 22, sf::Color(235, 240, 248));
+}
+
+void UIController::handleLevelClick(sf::Vector2f pos) {
+    if (currentMission == nullptr || currentMission->graph == nullptr) {
+        return;
+    }
+
+    if (hitTest(20.0f, 12.0f, 110.0f, 38.0f, pos)) {
+        LevelManager::freeMission(currentMission);
+        currentMission = nullptr;
+        currentScreen = SCREEN_CAMPAIGN;
+        return;
+    }
+
+    if (hitTest(328.0f, 662.0f, 140.0f, 42.0f, pos)) {
+        resetLevelState();
+        return;
+    }
+
+    if (hitTest(820.0f, 80.0f, 140.0f, 34.0f, pos)) {
+        activeTab = 0;
+        return;
+    }
+    if (hitTest(970.0f, 80.0f, 140.0f, 34.0f, pos)) {
+        activeTab = 1;
+        return;
+    }
+    if (hitTest(1120.0f, 80.0f, 140.0f, 34.0f, pos)) {
+        activeTab = 2;
+        return;
+    }
+
+    if (currentMission->algorithmType == ALGO_REPRESENTATION) {
+        for (int opt = 0; opt < 4; ++opt) {
+            float bx = (opt % 2 == 0) ? 836.0f : 1048.0f;
+            float by = (opt < 2) ? 436.0f : 484.0f;
+            if (hitTest(bx, by, 196.0f, 38.0f, pos)) {
+                int correctOpt = currentMission->referenceAnswer->questionAnswers[currentQuestion];
+                if (opt == correctOpt) {
+                    playerAnswers[currentQuestion] = opt;
+                    questionFeedback = 1;
+                    if (currentQuestion < 2) {
+                        ++currentQuestion;
+                        questionFeedback = 0;
+                    } else {
+                        ValidationResult vr = Validator::validateRepresentation(playerAnswers, currentMission->referenceAnswer);
+                        lastValid = vr.valid;
+                        lastStars = scoreManager->computeStars(vr.valid, scoreManager->getMistakes());
+                        scoreManager->setStars(currentAct, currentMissionNum, lastStars);
+                        currentScreen = SCREEN_RESULT;
+                    }
+                } else {
+                    scoreManager->addMistake();
+                    questionFeedback = 2;
+                }
+                return;
+            }
+        }
+    }
+
+    if (hitTest(20.0f, 80.0f, 780.0f, 480.0f, pos)) {
+        Graph* g = currentMission->graph;
+        int hit = -1;
+        for (int v = 0; v < g->vertexCount(); ++v) {
+            const Vertex* vert = g->getVertex(v);
+            if (vert != nullptr) {
+                float dx = pos.x - vert->x;
+                float dy = pos.y - vert->y;
+                if (dx * dx + dy * dy <= 26.0f * 26.0f) {
+                    hit = v;
+                    break;
+                }
+            }
+        }
+        selectedVertex = hit;
+    }
+}
+
+void UIController::drawResult(sf::Vector2f mousePos) {
+    renderer->drawText("MISSION COMPLETE", 435.0f, 70.0f, 44, sf::Color(34, 139, 34));
+
+    const char* starGraphic = "...";
+    if (lastStars == 1) {
+        starGraphic = "*..";
+    } else if (lastStars == 2) {
+        starGraphic = "**.";
+    } else if (lastStars >= 3) {
+        starGraphic = "***";
+    }
+
+    char starLine[64];
+    std::snprintf(starLine, sizeof(starLine), "Stars: %d/3   %s   (Mistakes: %d)",
+                  lastStars, starGraphic, scoreManager->getMistakes());
+    renderer->drawText(starLine, 420.0f, 145.0f, 28, sf::Color(218, 165, 32));
+
+    renderer->drawPanel(180.0f, 210.0f, 920.0f, 330.0f, "Reference Answer & Explanation");
+    renderer->drawText("Reference Answers:  Q1 = 3 (deg B)   |   Q2 = E (neighbour of F)   |   Q3 = 7 (edges)",
+                       206.0f, 264.0f, 20, sf::Color(235, 240, 248));
+
+    if (currentMission != nullptr && currentMission->referenceAnswer != nullptr) {
+        drawWrappedText(currentMission->referenceAnswer->explanation, 206.0f, 324.0f, 76, 20, sf::Color(200, 214, 232));
+    }
+
+    renderer->drawButton("Back to Campaign", 340.0f, 590.0f, 260.0f, 54.0f, hitTest(340.0f, 590.0f, 260.0f, 54.0f, mousePos));
+    renderer->drawButton("Retry", 680.0f, 590.0f, 260.0f, 54.0f, hitTest(680.0f, 590.0f, 260.0f, 54.0f, mousePos));
+}
+
+void UIController::handleResultClick(sf::Vector2f pos) {
+    if (hitTest(340.0f, 590.0f, 260.0f, 54.0f, pos)) {
+        LevelManager::freeMission(currentMission);
+        currentMission = nullptr;
+        currentScreen = SCREEN_CAMPAIGN;
+    } else if (hitTest(680.0f, 590.0f, 260.0f, 54.0f, pos)) {
+        resetLevelState();
+        currentScreen = SCREEN_LEVEL;
     }
 }

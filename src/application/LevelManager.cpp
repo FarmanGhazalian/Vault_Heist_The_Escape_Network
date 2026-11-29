@@ -16,6 +16,8 @@ static void initReferenceAnswer(ReferenceAnswer* ref) {
         ref->degrees[i] = 0;
         ref->pathVertices[i] = -1;
         ref->mstEdges[i] = -1;
+        ref->bfsOrder[i] = -1;
+        ref->dfsOrder[i] = -1;
     }
     for (int i = 0; i < 3; ++i) {
         ref->questionAnswers[i] = -1;
@@ -25,6 +27,11 @@ static void initReferenceAnswer(ReferenceAnswer* ref) {
     ref->totalCost = 0;
     ref->mstEdgeCount = 0;
     ref->flowValue = 0;
+    ref->bfsCount = 0;
+    ref->dfsCount = 0;
+    ref->componentCount = 0;
+    ref->cycleExists = false;
+    ref->cycleEdgeId = -1;
 }
 
 static void computeDegreesFromGraph(const Graph* g, int* degrees) {
@@ -80,6 +87,54 @@ static MissionData* buildMission1_1() {
     return m;
 }
 
+static MissionData* buildMission1_2() {
+    const int V_COUNT = 8;
+    const int E_COUNT = 7;
+    const char* V_LABELS[V_COUNT] = {"A", "B", "C", "D", "E", "F", "G", "H"};
+    const float V_X[V_COUNT] = {120.0f, 260.0f, 260.0f, 410.0f, 540.0f, 580.0f, 670.0f, 740.0f};
+    const float V_Y[V_COUNT] = {220.0f, 130.0f, 320.0f, 220.0f, 220.0f, 410.0f, 330.0f, 450.0f};
+    const int E_FROM[E_COUNT] = {0, 0, 1, 2, 3, 5, 6};
+    const int E_TO[E_COUNT] = {1, 2, 3, 3, 4, 6, 7};
+    const int REF_BFS[5] = {0, 1, 2, 3, 4};
+    const int REF_DFS[5] = {0, 1, 3, 2, 4};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(false);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], 1, 0);
+    }
+
+    copyStr(m->missionTitle, 64, "1.2 Scout the Districts");
+    copyStr(m->missionText, 512,
+            "Switch between BFS and DFS from district A. Click the next vertex to advance, "
+            "or use Step/Run. Observe the 2 connected components and the cycle A-B-D-C.");
+    m->algorithmType = ALGO_BFS_DFS;
+    m->startVertex = 0;
+    m->endVertex = 4;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    m->referenceAnswer->bfsCount = 5;
+    m->referenceAnswer->dfsCount = 5;
+    for (int i = 0; i < 5; ++i) {
+        m->referenceAnswer->bfsOrder[i] = REF_BFS[i];
+        m->referenceAnswer->dfsOrder[i] = REF_DFS[i];
+    }
+    m->referenceAnswer->componentCount = 2;
+    m->referenceAnswer->cycleExists = true;
+    m->referenceAnswer->cycleEdgeId = 1;
+    copyStr(m->referenceAnswer->explanation, 512,
+            "BFS (O(V+E)) explores in layers using a queue: A, B, C, D, E. "
+            "DFS (O(V+E)) explores deeply using a stack: A, B, D, C, E, and detects the back-edge C-A (cycle). "
+            "Running traversal from unvisited vertices finds 2 connected components: {A..E} and {F..H}.");
+
+    return m;
+}
+
 static MissionData* buildPlaceholderMission(int act, int mission) {
     MissionData* m = new MissionData;
     m->graph = new Graph(false);
@@ -97,7 +152,7 @@ static MissionData* buildPlaceholderMission(int act, int mission) {
     copyStr(m->missionTitle + 4, 60, "Coming Soon");
 
     copyStr(m->missionText, 512, "TODO: implemented in a later slice.");
-    m->algorithmType = ALGO_BFS_DFS;
+    m->algorithmType = ALGO_REPRESENTATION;
     m->startVertex = 0;
     m->endVertex = 2;
 
@@ -114,6 +169,9 @@ MissionData* LevelManager::loadMission(int act, int mission) {
     }
     if (act == 1 && mission == 1) {
         return buildMission1_1();
+    }
+    if (act == 1 && mission == 2) {
+        return buildMission1_2();
     }
     return buildPlaceholderMission(act, mission);
 }

@@ -4,12 +4,11 @@
 #include "Graph.h"
 #include "StateSnapshot.h"
 
-// Pure static graph algorithm functions returning StateSnapshotList*.
-// Caller owns and must free the returned StateSnapshotList* (and its snapshots[]).
 class GraphAlgorithms {
 public:
     static StateSnapshotList* runBFS(Graph* g, int startVertex);
     static StateSnapshotList* runDFS(Graph* g, int startVertex);
+    static int countComponents(Graph* g, int* componentOf);
     static StateSnapshotList* runDijkstra(Graph* g, int source);
     static StateSnapshotList* runBellmanFord(Graph* g, int source);
     static StateSnapshotList* runKruskal(Graph* g);
@@ -20,4 +19,4 @@ public:
     static StateSnapshotList* runEdmondsKarp(Graph* g, int source, int sink);
 };
 
-#endif // GRAPH_ALGORITHMS_H
+#endif

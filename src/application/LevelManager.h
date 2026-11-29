@@ -25,6 +25,13 @@ struct ReferenceAnswer {
     int mstEdges[MAX_V];
     int mstEdgeCount;
     int flowValue;
+    int bfsOrder[MAX_V];
+    int bfsCount;
+    int dfsOrder[MAX_V];
+    int dfsCount;
+    int componentCount;
+    bool cycleExists;
+    int cycleEdgeId;
 };
 
 struct MissionData {

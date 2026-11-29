@@ -1,0 +1,297 @@
+#include "GraphAlgorithms.h"
+
+static void copyErrMsg(char* dst, const char* src) {
+    int i = 0;
+    if (src != nullptr) {
+        while (src[i] != '\0' && i < 127) {
+            dst[i] = src[i];
+            ++i;
+        }
+    }
+    dst[i] = '\0';
+}
+
+static void initSnapshot(StateSnapshot& s) {
+    s.stepType = STEP_INIT;
+    s.visitedCount = 0;
+    s.highlightVertex = -1;
+    s.highlightEdge = -1;
+    s.queueSize = 0;
+    s.mstEdgeCount = 0;
+    s.cycleFound = false;
+    s.cycleEdge = -1;
+    s.hasError = false;
+    s.errorMessage[0] = '\0';
+    for (int i = 0; i < MAX_V; ++i) {
+        s.visitedVertices[i] = -1;
+        s.queueContents[i] = -1;
+        s.distances[i] = -1;
+        s.parentMap[i] = -1;
+        s.discTime[i] = -1;
+        s.lowLink[i] = -1;
+        s.isArticulation[i] = false;
+        s.colour[i] = -1;
+        s.mstEdges[i] = -1;
+        for (int j = 0; j < MAX_V; ++j) {
+            s.flowMatrix[i][j] = 0;
+        }
+    }
+    for (int e = 0; e < MAX_E; ++e) {
+        s.isBridge[e] = false;
+    }
+}
+
+static StateSnapshotList* createSnapshotList(int initialCap) {
+    StateSnapshotList* list = new StateSnapshotList;
+    list->capacity = (initialCap > 0) ? initialCap : 32;
+    list->count = 0;
+    list->snapshots = new StateSnapshot[list->capacity];
+    return list;
+}
+
+static void pushSnapshot(StateSnapshotList* list, const StateSnapshot& s) {
+    if (list->count >= list->capacity) {
+        int newCap = list->capacity * 2;
+        StateSnapshot* nextArr = new StateSnapshot[newCap];
+        for (int i = 0; i < list->count; ++i) {
+            nextArr[i] = list->snapshots[i];
+        }
+        delete[] list->snapshots;
+        list->snapshots = nextArr;
+        list->capacity = newCap;
+    }
+    list->snapshots[list->count++] = s;
+}
+
+static StateSnapshotList* makeErrorList(const char* msg) {
+    StateSnapshotList* list = createSnapshotList(2);
+    StateSnapshot s;
+    initSnapshot(s);
+    s.stepType = STEP_ERROR;
+    s.hasError = true;
+    copyErrMsg(s.errorMessage, msg);
+    pushSnapshot(list, s);
+    return list;
+}
+
+static void fillSnapshotArrays(StateSnapshot& s,
+                               int stepType,
+                               int highlightV,
+                               int highlightE,
+                               const int* visitOrder,
+                               int visitCount,
+                               const int* queueArr,
+                               int qStart,
+                               int qEnd,
+                               const int* dist,
+                               const int* parent,
+                               const int* disc,
+                               bool cycleFound,
+                               int cycleEdge,
+                               int n) {
+    initSnapshot(s);
+    s.stepType = stepType;
+    s.highlightVertex = highlightV;
+    s.highlightEdge = highlightE;
+    s.visitedCount = visitCount;
+    for (int i = 0; i < visitCount && i < MAX_V; ++i) {
+        s.visitedVertices[i] = visitOrder[i];
+    }
+    int qSize = 0;
+    for (int i = qStart; i < qEnd && qSize < MAX_V; ++i) {
+        s.queueContents[qSize++] = queueArr[i];
+    }
+    s.queueSize = qSize;
+    for (int i = 0; i < n; ++i) {
+        if (dist != nullptr) {
+            s.distances[i] = dist[i];
+        }
+        if (parent != nullptr) {
+            s.parentMap[i] = parent[i];
+        }
+        if (disc != nullptr) {
+            s.discTime[i] = disc[i];
+        }
+    }
+    s.cycleFound = cycleFound;
+    s.cycleEdge = cycleEdge;
+}
+
+StateSnapshotList* GraphAlgorithms::runBFS(Graph* g, int startVertex) {
+    if (g == nullptr || startVertex < 0 || startVertex >= g->vertexCount()) {
+        return makeErrorList("Invalid graph or start vertex for BFS");
+    }
+
+    int n = g->vertexCount();
+    bool visited[MAX_V];
+    int dist[MAX_V];
+    int parent[MAX_V];
+    int visitOrder[MAX_V];
+    int visitCount = 0;
+    int queue[MAX_V * 4];
+    int head = 0;
+    int tail = 0;
+
+    for (int i = 0; i < MAX_V; ++i) {
+        visited[i] = false;
+        dist[i] = -1;
+        parent[i] = -1;
+        visitOrder[i] = -1;
+    }
+
+    StateSnapshotList* list = createSnapshotList(64);
+    dist[startVertex] = 0;
+    queue[tail++] = startVertex;
+
+    StateSnapshot snap;
+    fillSnapshotArrays(snap, STEP_INIT, startVertex, -1, visitOrder, visitCount,
+                       queue, head, tail, dist, parent, nullptr, false, -1, n);
+    pushSnapshot(list, snap);
+
+    while (head < tail) {
+        int u = queue[head++];
+        fillSnapshotArrays(snap, STEP_DEQUEUE, u, -1, visitOrder, visitCount,
+                           queue, head, tail, dist, parent, nullptr, false, -1, n);
+        pushSnapshot(list, snap);
+
+        AdjNode* curr = g->getNeighbours(u);
+        while (curr != nullptr) {
+            int v = curr->to;
+            if (!visited[v] && dist[v] == -1) {
+                dist[v] = dist[u] + 1;
+                parent[v] = u;
+                queue[tail++] = v;
+                fillSnapshotArrays(snap, STEP_ENQUEUE, u, curr->edgeId, visitOrder, visitCount,
+                                   queue, head, tail, dist, parent, nullptr, false, -1, n);
+                pushSnapshot(list, snap);
+            }
+            curr = curr->next;
+        }
+
+        visited[u] = true;
+        visitOrder[visitCount++] = u;
+        fillSnapshotArrays(snap, STEP_VISIT, u, -1, visitOrder, visitCount,
+                           queue, head, tail, dist, parent, nullptr, false, -1, n);
+        pushSnapshot(list, snap);
+    }
+
+    fillSnapshotArrays(snap, STEP_DONE, -1, -1, visitOrder, visitCount,
+                       queue, head, tail, dist, parent, nullptr, false, -1, n);
+    pushSnapshot(list, snap);
+    return list;
+}
+
+StateSnapshotList* GraphAlgorithms::runDFS(Graph* g, int startVertex) {
+    if (g == nullptr || startVertex < 0 || startVertex >= g->vertexCount()) {
+        return makeErrorList("Invalid graph or start vertex for DFS");
+    }
+
+    int n = g->vertexCount();
+    bool visited[MAX_V];
+    int parent[MAX_V];
+    int parentEdge[MAX_V];
+    int disc[MAX_V];
+    int visitOrder[MAX_V];
+    AdjNode* nextEdge[MAX_V];
+    int stack[MAX_V * 4];
+    int top = 0;
+    int visitCount = 0;
+    int timeCounter = 0;
+    bool cycleFound = false;
+    int cycleEdge = -1;
+
+    for (int i = 0; i < MAX_V; ++i) {
+        visited[i] = false;
+        parent[i] = -1;
+        parentEdge[i] = -1;
+        disc[i] = -1;
+        visitOrder[i] = -1;
+        nextEdge[i] = nullptr;
+    }
+
+    StateSnapshotList* list = createSnapshotList(64);
+
+    visited[startVertex] = true;
+    disc[startVertex] = ++timeCounter;
+    visitOrder[visitCount++] = startVertex;
+    nextEdge[startVertex] = g->getNeighbours(startVertex);
+    stack[top++] = startVertex;
+
+    StateSnapshot snap;
+    fillSnapshotArrays(snap, STEP_INIT, startVertex, -1, visitOrder, visitCount,
+                       stack, 0, top, nullptr, parent, disc, cycleFound, cycleEdge, n);
+    pushSnapshot(list, snap);
+
+    while (top > 0) {
+        int u = stack[top - 1];
+        AdjNode* curr = nextEdge[u];
+        if (curr == nullptr) {
+            --top;
+            fillSnapshotArrays(snap, STEP_VISIT, u, -1, visitOrder, visitCount,
+                               stack, 0, top, nullptr, parent, disc, cycleFound, cycleEdge, n);
+            pushSnapshot(list, snap);
+        } else {
+            nextEdge[u] = curr->next;
+            int v = curr->to;
+            int eid = curr->edgeId;
+            if (!visited[v]) {
+                visited[v] = true;
+                parent[v] = u;
+                parentEdge[v] = eid;
+                disc[v] = ++timeCounter;
+                visitOrder[visitCount++] = v;
+                nextEdge[v] = g->getNeighbours(v);
+                stack[top++] = v;
+                fillSnapshotArrays(snap, STEP_ENQUEUE, v, eid, visitOrder, visitCount,
+                                   stack, 0, top, nullptr, parent, disc, cycleFound, cycleEdge, n);
+                pushSnapshot(list, snap);
+            } else if (!g->directed() && eid != parentEdge[u] && disc[v] < disc[u]) {
+                cycleFound = true;
+                cycleEdge = eid;
+                fillSnapshotArrays(snap, STEP_CYCLE_FOUND, u, eid, visitOrder, visitCount,
+                                   stack, 0, top, nullptr, parent, disc, cycleFound, cycleEdge, n);
+                pushSnapshot(list, snap);
+            }
+        }
+    }
+
+    fillSnapshotArrays(snap, STEP_DONE, -1, -1, visitOrder, visitCount,
+                       stack, 0, 0, nullptr, parent, disc, cycleFound, cycleEdge, n);
+    pushSnapshot(list, snap);
+    return list;
+}
+
+int GraphAlgorithms::countComponents(Graph* g, int* componentOf) {
+    if (g == nullptr || componentOf == nullptr) {
+        return 0;
+    }
+    int n = g->vertexCount();
+    for (int i = 0; i < n; ++i) {
+        componentOf[i] = -1;
+    }
+
+    int compCount = 0;
+    int queue[MAX_V];
+    for (int s = 0; s < n; ++s) {
+        if (componentOf[s] == -1) {
+            int head = 0;
+            int tail = 0;
+            componentOf[s] = compCount;
+            queue[tail++] = s;
+            while (head < tail) {
+                int u = queue[head++];
+                AdjNode* curr = g->getNeighbours(u);
+                while (curr != nullptr) {
+                    int v = curr->to;
+                    if (componentOf[v] == -1) {
+                        componentOf[v] = compCount;
+                        queue[tail++] = v;
+                    }
+                    curr = curr->next;
+                }
+            }
+            ++compCount;
+        }
+    }
+    return compCount;
+}

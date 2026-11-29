@@ -32,6 +32,8 @@ private:
     int currentMissionNum;
     int selectedVertex;
     int activeTab;
+    int activeTraversal;
+    int cachedComponentCount;
     int currentQuestion;
     int playerAnswers[3];
     int questionFeedback;
@@ -51,6 +53,7 @@ private:
 
     void openMission(int act, int mission);
     void resetLevelState();
+    void prepareTraversalSnapshots();
     void drawWrappedText(const char* text, float x, float y, int maxChars, int fontSize, sf::Color color);
     bool hitTest(float x, float y, float w, float h, sf::Vector2f pos) const;
 };

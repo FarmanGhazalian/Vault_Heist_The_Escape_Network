@@ -12,6 +12,12 @@ struct ValidationResult {
 class Validator {
 public:
     static ValidationResult validateRepresentation(const int* playerAnswers, const ReferenceAnswer* ref);
+    static ValidationResult validateTraversal(const Graph* g,
+                                              const int* visitOrder,
+                                              int visitCount,
+                                              const int* parentMap,
+                                              int startVertex,
+                                              const ReferenceAnswer* ref);
 };
 
 #endif

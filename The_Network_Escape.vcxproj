@@ -23,6 +23,7 @@
     <ClCompile Include="src\application\ScoreManager.cpp" />
     <ClCompile Include="src\application\Validator.cpp" />
     <ClCompile Include="src\domain\Graph.cpp" />
+    <ClCompile Include="src\domain\GraphAlgorithms.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\presentation\AnimController.cpp" />
     <ClCompile Include="src\presentation\Renderer.cpp" />

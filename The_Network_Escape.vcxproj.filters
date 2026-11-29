@@ -18,6 +18,9 @@
     <ClCompile Include="src\domain\Graph.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="src\domain\GraphAlgorithms.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="src\application\ScoreManager.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

@@ -18,6 +18,14 @@
       <Platform>x64</Platform>
     </ProjectConfiguration>
   </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\domain\Graph.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\domain\Graph.h" />
+    <ClInclude Include="src\domain\GraphAlgorithms.h" />
+    <ClInclude Include="src\domain\StateSnapshot.h" />
+  </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
     <Keyword>Win32Proj</Keyword>

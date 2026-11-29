@@ -76,7 +76,7 @@ Ask the user and wait for an answer before:
 - Hand-write sorting, queues, stacks, heaps, Union-Find. No library helpers.
 - Every `new` has a matching `delete`. State clearly who owns each allocated object (per `AGENTS.md`: the caller/`AnimController` frees `StateSnapshotList*`). Provide a free function or destructor for every list/struct you allocate.
 - Do not use `using namespace std;` in headers.
-- Keep functions small and commented. Add a short comment on each algorithm explaining the steps and its complexity.
+- Keep functions small. Do NOT add any comments (`//` or `/* ... */`) anywhere in the code.
 
 ---
 

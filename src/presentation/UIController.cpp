@@ -18,6 +18,7 @@ UIController::UIController(Renderer* renderer, ScoreManager* scoreManager)
       activeTab(0),
       activeTraversal(0),
       cachedComponentCount(0),
+      bipartiteDemoMode(0),
       currentQuestion(0),
       questionFeedback(0),
       lastStars(0),
@@ -73,6 +74,14 @@ void UIController::prepareTraversalSnapshots() {
         scoreManager->startNonRouteMission();
         StateSnapshotList* list = GraphAlgorithms::runPrim(currentMission->graph, currentMission->startVertex);
         animController->setSnapshotList(list);
+    } else if (currentMission->algorithmType == ALGO_TOPO) {
+        scoreManager->startNonRouteMission();
+        StateSnapshotList* list = GraphAlgorithms::runKahnTopologicalSort(currentMission->graph);
+        animController->setSnapshotList(list);
+    } else if (currentMission->algorithmType == ALGO_BIPARTITE) {
+        scoreManager->startNonRouteMission();
+        StateSnapshotList* list = GraphAlgorithms::runBipartiteBFS(currentMission->graph);
+        animController->setSnapshotList(list);
     } else {
         scoreManager->startNonRouteMission();
         animController->setSnapshotList(nullptr);
@@ -104,6 +113,7 @@ void UIController::openMission(int act, int mission) {
     currentAct = act;
     currentMissionNum = mission;
     activeTraversal = 0;
+    bipartiteDemoMode = 0;
     resetLevelState();
     currentScreen = SCREEN_LEVEL;
 }
@@ -439,6 +449,13 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                     } else if (isCandidate) {
                         es = VS_FRONTIER;
                     }
+                } else if (currentMission->algorithmType == ALGO_TOPO ||
+                           currentMission->algorithmType == ALGO_BIPARTITE) {
+                    if (snap->cycleFound && e == snap->cycleEdge) {
+                        es = VS_REJECTED;
+                    } else if (e == snap->highlightEdge) {
+                        es = VS_CURRENT;
+                    }
                 }
             }
             char wBuf[16];
@@ -461,6 +478,17 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                 vs = (v == selectedVertex) ? VS_CURRENT : VS_UNVISITED;
             } else if (v == wrongFlashVertex && wrongFlashTimer > 0.0f) {
                 vs = VS_REJECTED;
+            } else if (snap != nullptr && currentMission->algorithmType == ALGO_BIPARTITE) {
+                if (snap->cycleFound && v == snap->highlightVertex) {
+                    vs = VS_REJECTED;
+                } else if (snap->colour[v] == 0) {
+                    vs = VS_FRONTIER;
+                } else if (snap->colour[v] == 1) {
+                    vs = VS_ACCEPTED;
+                }
+                if (v == snap->highlightVertex && !snap->cycleFound) {
+                    vs = VS_CURRENT;
+                }
             } else if (snap != nullptr) {
                 for (int i = 0; i < snap->visitedCount; ++i) {
                     if (snap->visitedVertices[i] == v) {
@@ -965,6 +993,152 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
             renderer->drawButton("Confirm MST", 630.0f, 662.0f, 170.0f, 42.0f,
                                  hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
         }
+    } else if (currentMission->algorithmType == ALGO_TOPO) {
+        if (questionFeedback == 2) {
+            renderer->drawText("Wrong task X - pick a remaining task with in-degree 0!",
+                               36.0f, 524.0f, 16, sf::Color(220, 20, 60));
+        } else if (animController->isFinished()) {
+            renderer->drawText("Topological sort complete! Click 'Confirm Order' to validate.",
+                               36.0f, 524.0f, 17, sf::Color(34, 139, 34));
+        } else {
+            renderer->drawText("Click the next zero in-degree vertex, or press Step / Run.",
+                               36.0f, 524.0f, 17, sf::Color(160, 172, 188));
+        }
+
+        char lineBuf[14][80];
+        const char* linePtrs[14];
+        int lineCount = 0;
+
+        if (snap != nullptr) {
+            std::snprintf(lineBuf[lineCount], 80, "Step %d / %d",
+                          animController->getCurrentIndex() + 1, animController->getTotalCount());
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            std::snprintf(lineBuf[lineCount], 80, "Task      In-Deg   Status");
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            for (int v = 0; v < g->vertexCount() && lineCount < 10; ++v) {
+                bool done = false;
+                for (int i = 0; i < snap->visitedCount; ++i) {
+                    if (snap->visitedVertices[i] == v) {
+                        done = true;
+                        break;
+                    }
+                }
+                const char* stat = done ? "DONE" : ((snap->distances[v] == 0) ? "READY (0)" : "WAITING");
+                std::snprintf(lineBuf[lineCount], 80, " %-8s %-7d  %s",
+                              g->getVertex(v)->label, snap->distances[v], stat);
+                linePtrs[lineCount] = lineBuf[lineCount];
+                ++lineCount;
+            }
+
+            int qp = std::snprintf(lineBuf[lineCount], 80, "Queue:");
+            for (int i = 0; i < snap->queueSize && qp < 72; ++i) {
+                qp += std::snprintf(lineBuf[lineCount] + qp, 80 - qp, " %s",
+                                    g->getVertex(snap->queueContents[i])->label);
+            }
+            if (snap->queueSize == 0) {
+                std::snprintf(lineBuf[lineCount] + qp, 80 - qp, " [empty]");
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            int op = std::snprintf(lineBuf[lineCount], 80, "Order:");
+            for (int i = 0; i < snap->visitedCount && op < 72; ++i) {
+                op += std::snprintf(lineBuf[lineCount] + op, 80 - op, " %s",
+                                    g->getVertex(snap->visitedVertices[i])->label);
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            std::snprintf(lineBuf[lineCount], 80, "Cycle: %s", snap->cycleFound ? "YES (IMPOSSIBLE)" : "None");
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+        }
+
+        statePanel->draw(renderer, 820.0f, 80.0f, 440.0f, 480.0f, "Kahn Topological Sort", linePtrs, lineCount);
+
+        renderer->drawButton("Step", 20.0f, 662.0f, 140.0f, 42.0f, hitTest(20.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        renderer->drawButton("Run", 174.0f, 662.0f, 140.0f, 42.0f, hitTest(174.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        if (animController->isFinished()) {
+            renderer->drawButton("Confirm Order", 630.0f, 662.0f, 170.0f, 42.0f,
+                                 hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
+        }
+    } else if (currentMission->algorithmType == ALGO_BIPARTITE) {
+        if (questionFeedback == 2) {
+            renderer->drawText("Wrong vertex X - follow BFS two-colouring order!",
+                               36.0f, 524.0f, 16, sf::Color(220, 20, 60));
+        } else if (animController->isFinished()) {
+            renderer->drawText((snap != nullptr && snap->cycleFound)
+                                   ? "Odd-cycle conflict detected! Switch back to Bipartite Case to finish."
+                                   : "Two-colouring complete! Click 'Confirm Teams' to validate.",
+                               36.0f, 524.0f, 16,
+                               (snap != nullptr && snap->cycleFound) ? sf::Color(220, 20, 60) : sf::Color(34, 139, 34));
+        } else {
+            renderer->drawText("Click the next vertex to colour, or press Step / Run.",
+                               36.0f, 524.0f, 17, sf::Color(160, 172, 188));
+        }
+
+        renderer->drawButton("Bipartite Case", 820.0f, 80.0f, 212.0f, 34.0f,
+                             bipartiteDemoMode == 0 || hitTest(820.0f, 80.0f, 212.0f, 34.0f, mousePos));
+        renderer->drawButton("Odd-Cycle Demo", 1048.0f, 80.0f, 212.0f, 34.0f,
+                             bipartiteDemoMode == 1 || hitTest(1048.0f, 80.0f, 212.0f, 34.0f, mousePos));
+
+        char lineBuf[14][80];
+        const char* linePtrs[14];
+        int lineCount = 0;
+
+        if (snap != nullptr) {
+            std::snprintf(lineBuf[lineCount], 80, "Step %d / %d",
+                          animController->getCurrentIndex() + 1, animController->getTotalCount());
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            for (int v = 0; v < g->vertexCount() && lineCount < 10; ++v) {
+                const char* grp = "Uncoloured";
+                if (snap->colour[v] == 0) grp = "Group A (0, Blue)";
+                else if (snap->colour[v] == 1) grp = "Group B (1, Green)";
+                std::snprintf(lineBuf[lineCount], 80, "  %s -> %s", g->getVertex(v)->label, grp);
+                linePtrs[lineCount] = lineBuf[lineCount];
+                ++lineCount;
+            }
+
+            int qp = std::snprintf(lineBuf[lineCount], 80, "BFS Queue:");
+            for (int i = 0; i < snap->queueSize && qp < 72; ++i) {
+                qp += std::snprintf(lineBuf[lineCount] + qp, 80 - qp, " %s",
+                                    g->getVertex(snap->queueContents[i])->label);
+            }
+            if (snap->queueSize == 0) {
+                std::snprintf(lineBuf[lineCount] + qp, 80 - qp, " [empty]");
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            if (snap->cycleFound) {
+                const Edge* ce = g->getEdge(snap->cycleEdge);
+                if (ce != nullptr) {
+                    std::snprintf(lineBuf[lineCount], 80, "Conflict: YES on edge %s-%s!",
+                                  g->getVertex(ce->from)->label, g->getVertex(ce->to)->label);
+                } else {
+                    std::snprintf(lineBuf[lineCount], 80, "Conflict: YES (not bipartite)");
+                }
+            } else {
+                std::snprintf(lineBuf[lineCount], 80, "Conflict: None (Bipartite)");
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+        }
+
+        statePanel->draw(renderer, 820.0f, 120.0f, 440.0f, 440.0f, "Bipartite Two-Colouring", linePtrs, lineCount);
+
+        renderer->drawButton("Step", 20.0f, 662.0f, 140.0f, 42.0f, hitTest(20.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        renderer->drawButton("Run", 174.0f, 662.0f, 140.0f, 42.0f, hitTest(174.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        if (animController->isFinished() && bipartiteDemoMode == 0) {
+            renderer->drawButton("Confirm Teams", 630.0f, 662.0f, 170.0f, 42.0f,
+                                 hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
+        }
     }
 
     renderer->drawPanel(20.0f, 570.0f, 780.0f, 80.0f, "");
@@ -1175,6 +1349,72 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
             }
             return;
         }
+    } else if (currentMission->algorithmType == ALGO_TOPO) {
+        if (hitTest(20.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            questionFeedback = 0;
+            scoreManager->markAssisted();
+            animController->stepForward();
+            return;
+        }
+        if (hitTest(174.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            questionFeedback = 0;
+            scoreManager->markAssisted();
+            animController->startRun();
+            return;
+        }
+        if (animController->isFinished() && hitTest(630.0f, 662.0f, 170.0f, 42.0f, pos)) {
+            const StateSnapshot* snap = animController->currentSnapshot();
+            if (snap != nullptr) {
+                ValidationResult vr = Validator::validateTopological(
+                    currentMission->graph, snap->visitedVertices, snap->visitedCount,
+                    snap->cycleFound, currentMission->referenceAnswer);
+                lastValid = vr.valid;
+                lastStars = scoreManager->computeStars(vr.valid, scoreManager->getMistakes());
+                scoreManager->setStars(currentAct, currentMissionNum, lastStars);
+                currentScreen = SCREEN_RESULT;
+            }
+            return;
+        }
+    } else if (currentMission->algorithmType == ALGO_BIPARTITE) {
+        if (hitTest(820.0f, 80.0f, 212.0f, 34.0f, pos)) {
+            bipartiteDemoMode = 0;
+            LevelManager::freeMission(currentMission);
+            currentMission = LevelManager::loadMission(4, 2);
+            resetLevelState();
+            return;
+        }
+        if (hitTest(1048.0f, 80.0f, 212.0f, 34.0f, pos)) {
+            bipartiteDemoMode = 1;
+            LevelManager::freeMission(currentMission);
+            currentMission = LevelManager::loadMission4_2NonBipartite();
+            resetLevelState();
+            return;
+        }
+        if (hitTest(20.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            questionFeedback = 0;
+            scoreManager->markAssisted();
+            animController->stepForward();
+            return;
+        }
+        if (hitTest(174.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            questionFeedback = 0;
+            scoreManager->markAssisted();
+            animController->startRun();
+            return;
+        }
+        if (animController->isFinished() && bipartiteDemoMode == 0 &&
+            hitTest(630.0f, 662.0f, 170.0f, 42.0f, pos)) {
+            const StateSnapshot* snap = animController->currentSnapshot();
+            if (snap != nullptr) {
+                ValidationResult vr = Validator::validateBipartite(
+                    currentMission->graph, snap->colour, snap->cycleFound, currentMission->referenceAnswer);
+                lastValid = vr.valid;
+                lastStars = scoreManager->computeStars(vr.valid, scoreManager->getMistakes());
+                scoreManager->setStars(currentAct, currentMissionNum, lastStars);
+                currentScreen = SCREEN_RESULT;
+            }
+            return;
+        }
     }
 
     if (hitTest(20.0f, 80.0f, 780.0f, 480.0f, pos)) {
@@ -1258,6 +1498,36 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
                         lastStars = 0;
                         currentScreen = SCREEN_RESULT;
                     }
+                }
+            } else {
+                animController->stepForward();
+            }
+        } else if ((currentMission->algorithmType == ALGO_TOPO ||
+                    currentMission->algorithmType == ALGO_BIPARTITE) && hit >= 0 && !animController->isFinished()) {
+            int foundIdx = -1;
+            int expectedV = -1;
+            int total = animController->getTotalCount();
+            for (int i = animController->getCurrentIndex() + 1; i < total; ++i) {
+                const StateSnapshot* nextSnap = animController->getSnapshotAt(i);
+                if (nextSnap != nullptr &&
+                    (nextSnap->stepType == STEP_VISIT ||
+                     (currentMission->algorithmType == ALGO_BIPARTITE && nextSnap->stepType == STEP_ENQUEUE))) {
+                    foundIdx = i;
+                    expectedV = nextSnap->highlightVertex;
+                    break;
+                }
+            }
+            if (foundIdx >= 0) {
+                if (hit == expectedV) {
+                    questionFeedback = 0;
+                    while (animController->getCurrentIndex() < foundIdx) {
+                        animController->stepForward();
+                    }
+                } else {
+                    scoreManager->addMistake();
+                    wrongFlashVertex = hit;
+                    wrongFlashTimer = 0.6f;
+                    questionFeedback = 2;
                 }
             } else {
                 animController->stepForward();
@@ -1360,6 +1630,12 @@ void UIController::drawResult(sf::Vector2f mousePos) {
     } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_PRIM) {
         renderer->drawText("MST Edges: Plant-A(3), A-C(2), C-E(3), B-C(4), C-D(4), D-F(2)   |   Total Weight: 18",
                            206.0f, 264.0f, 18, sf::Color(235, 240, 248));
+    } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_TOPO) {
+        renderer->drawText("Topological Order: Scout -> Hack -> Disable -> Breach -> Grab -> Escape",
+                           206.0f, 264.0f, 19, sf::Color(235, 240, 248));
+    } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_BIPARTITE) {
+        renderer->drawText("Bipartite Teams: Group A = {A, C, F}   |   Group B = {B, D, E}   |   No Conflicts",
+                           206.0f, 264.0f, 19, sf::Color(235, 240, 248));
     } else {
         renderer->drawText("Reference Answers:  Q1 = 3 (deg B)   |   Q2 = E (neighbour of F)   |   Q3 = 7 (edges)",
                            206.0f, 264.0f, 20, sf::Color(235, 240, 248));

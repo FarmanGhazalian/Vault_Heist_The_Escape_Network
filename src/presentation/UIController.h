@@ -34,6 +34,7 @@ private:
     int activeTab;
     int activeTraversal;
     int cachedComponentCount;
+    int bipartiteDemoMode;
     int currentQuestion;
     int playerAnswers[3];
     int questionFeedback;

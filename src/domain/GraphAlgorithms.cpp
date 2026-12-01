@@ -879,3 +879,181 @@ StateSnapshotList* GraphAlgorithms::runPrim(Graph* g, int startVertex) {
     pushSnapshot(list, snap);
     return list;
 }
+
+StateSnapshotList* GraphAlgorithms::runKahnTopologicalSort(Graph* g) {
+    if (g == nullptr || g->vertexCount() <= 0) {
+        return makeErrorList("Invalid graph for topological sort");
+    }
+    if (!g->directed()) {
+        return makeErrorList("Topological sort requires a directed graph");
+    }
+
+    int n = g->vertexCount();
+    int inDeg[MAX_V];
+    int order[MAX_V];
+    int orderCount = 0;
+    int queue[MAX_V * 4];
+    int head = 0;
+    int tail = 0;
+
+    for (int i = 0; i < MAX_V; ++i) {
+        inDeg[i] = 0;
+        order[i] = -1;
+    }
+
+    for (int u = 0; u < n; ++u) {
+        AdjNode* curr = g->getNeighbours(u);
+        while (curr != nullptr) {
+            ++inDeg[curr->to];
+            curr = curr->next;
+        }
+    }
+
+    for (int v = 0; v < n; ++v) {
+        if (inDeg[v] == 0) {
+            queue[tail++] = v;
+        }
+    }
+
+    StateSnapshotList* list = createSnapshotList(64);
+    StateSnapshot snap;
+    fillSnapshotArrays(snap, STEP_INIT, -1, -1, order, orderCount,
+                       queue, head, tail, inDeg, nullptr, nullptr, false, -1, n);
+    pushSnapshot(list, snap);
+
+    while (head < tail) {
+        int u = queue[head++];
+        order[orderCount++] = u;
+        fillSnapshotArrays(snap, STEP_VISIT, u, -1, order, orderCount,
+                           queue, head, tail, inDeg, nullptr, nullptr, false, -1, n);
+        pushSnapshot(list, snap);
+
+        AdjNode* curr = g->getNeighbours(u);
+        while (curr != nullptr) {
+            int v = curr->to;
+            --inDeg[v];
+            if (inDeg[v] == 0) {
+                queue[tail++] = v;
+            }
+            fillSnapshotArrays(snap, STEP_RELAX, v, curr->edgeId, order, orderCount,
+                               queue, head, tail, inDeg, nullptr, nullptr, false, -1, n);
+            pushSnapshot(list, snap);
+            curr = curr->next;
+        }
+    }
+
+    bool hasCycle = (orderCount < n);
+    fillSnapshotArrays(snap, STEP_DONE, -1, -1, order, orderCount,
+                       queue, head, tail, inDeg, nullptr, nullptr, hasCycle, -1, n);
+    snap.hasError = hasCycle;
+    if (hasCycle) {
+        copyErrMsg(snap.errorMessage, "Cycle detected: topological ordering impossible");
+    }
+    pushSnapshot(list, snap);
+    return list;
+}
+
+static void fillBipartiteSnapshot(StateSnapshot& s,
+                                  int stepType,
+                                  int highlightV,
+                                  int highlightE,
+                                  const int* coloredOrder,
+                                  int coloredCount,
+                                  const int* queueArr,
+                                  int qStart,
+                                  int qEnd,
+                                  const int* colour,
+                                  const int* parent,
+                                  bool conflict,
+                                  int conflictEdge,
+                                  int n) {
+    fillSnapshotArrays(s, stepType, highlightV, highlightE, coloredOrder, coloredCount,
+                       queueArr, qStart, qEnd, nullptr, parent, nullptr, conflict, conflictEdge, n);
+    for (int i = 0; i < n; ++i) {
+        s.colour[i] = colour[i];
+    }
+}
+
+StateSnapshotList* GraphAlgorithms::runBipartiteBFS(Graph* g) {
+    if (g == nullptr || g->vertexCount() <= 0) {
+        return makeErrorList("Invalid graph for bipartite check");
+    }
+    if (g->directed()) {
+        return makeErrorList("Bipartite BFS requires an undirected graph");
+    }
+
+    int n = g->vertexCount();
+    int colour[MAX_V];
+    int parent[MAX_V];
+    int coloredOrder[MAX_V];
+    int coloredCount = 0;
+    int queue[MAX_V * 4];
+    int head = 0;
+    int tail = 0;
+
+    for (int i = 0; i < MAX_V; ++i) {
+        colour[i] = -1;
+        parent[i] = -1;
+        coloredOrder[i] = -1;
+    }
+
+    StateSnapshotList* list = createSnapshotList(64);
+    StateSnapshot snap;
+    fillBipartiteSnapshot(snap, STEP_INIT, -1, -1, coloredOrder, coloredCount,
+                          queue, head, tail, colour, parent, false, -1, n);
+    pushSnapshot(list, snap);
+
+    bool conflict = false;
+    int conflictEdge = -1;
+
+    for (int s = 0; s < n && !conflict; ++s) {
+        if (colour[s] != -1) {
+            continue;
+        }
+        colour[s] = 0;
+        coloredOrder[coloredCount++] = s;
+        head = 0;
+        tail = 0;
+        queue[tail++] = s;
+
+        fillBipartiteSnapshot(snap, STEP_ENQUEUE, s, -1, coloredOrder, coloredCount,
+                              queue, head, tail, colour, parent, false, -1, n);
+        pushSnapshot(list, snap);
+
+        while (head < tail && !conflict) {
+            int u = queue[head++];
+            AdjNode* curr = g->getNeighbours(u);
+            while (curr != nullptr) {
+                int v = curr->to;
+                if (colour[v] == -1) {
+                    colour[v] = 1 - colour[u];
+                    parent[v] = u;
+                    coloredOrder[coloredCount++] = v;
+                    queue[tail++] = v;
+                    fillBipartiteSnapshot(snap, STEP_VISIT, v, curr->edgeId, coloredOrder, coloredCount,
+                                          queue, head, tail, colour, parent, false, -1, n);
+                    pushSnapshot(list, snap);
+                } else if (colour[v] == colour[u]) {
+                    conflict = true;
+                    conflictEdge = curr->edgeId;
+                    fillBipartiteSnapshot(snap, STEP_CYCLE_FOUND, v, conflictEdge, coloredOrder, coloredCount,
+                                          queue, head, tail, colour, parent, true, conflictEdge, n);
+                    snap.hasError = true;
+                    copyErrMsg(snap.errorMessage, "Conflict: odd cycle detected, graph is not bipartite");
+                    pushSnapshot(list, snap);
+                    break;
+                }
+                curr = curr->next;
+            }
+        }
+    }
+
+    fillBipartiteSnapshot(snap, STEP_DONE, -1, -1, coloredOrder, coloredCount,
+                          queue, head, tail, colour, parent, conflict, conflictEdge, n);
+    snap.hasError = conflict;
+    if (conflict) {
+        copyErrMsg(snap.errorMessage, "Conflict: odd cycle detected, graph is not bipartite");
+    }
+    pushSnapshot(list, snap);
+    return list;
+}

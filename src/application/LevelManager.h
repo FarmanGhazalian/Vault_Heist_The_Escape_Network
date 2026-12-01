@@ -49,6 +49,7 @@ struct MissionData {
 class LevelManager {
 public:
     static MissionData* loadMission(int act, int mission);
+    static MissionData* loadMission4_2NonBipartite();
     static void freeMission(MissionData* m);
     static const char* getQuestionText(int index);
     static int getQuestionOptionCount(int index);

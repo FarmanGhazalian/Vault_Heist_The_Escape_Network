@@ -36,6 +36,15 @@ public:
                                         const int* mstEdges,
                                         int mstEdgeCount,
                                         const ReferenceAnswer* ref);
+    static ValidationResult validateTopological(Graph* g,
+                                                const int* order,
+                                                int orderCount,
+                                                bool reportedCycle,
+                                                const ReferenceAnswer* ref);
+    static ValidationResult validateBipartite(Graph* g,
+                                              const int* colour,
+                                              bool reportedConflict,
+                                              const ReferenceAnswer* ref);
 };
 
 #endif

@@ -270,3 +270,98 @@ ValidationResult Validator::validateMST(Graph* g,
     }
     return res;
 }
+
+ValidationResult Validator::validateTopological(Graph* g,
+                                                const int* order,
+                                                int orderCount,
+                                                bool reportedCycle,
+                                                const ReferenceAnswer* ref) {
+    ValidationResult res;
+    res.valid = false;
+    res.optimal = false;
+    res.costRatio = 1.0f;
+
+    if (g == nullptr || ref == nullptr || !g->directed()) {
+        return res;
+    }
+    if (reportedCycle != ref->cycleExists) {
+        return res;
+    }
+    if (reportedCycle) {
+        res.valid = true;
+        res.optimal = true;
+        return res;
+    }
+
+    int n = g->vertexCount();
+    if (order == nullptr || orderCount != n) {
+        return res;
+    }
+
+    int pos[MAX_V];
+    for (int i = 0; i < MAX_V; ++i) {
+        pos[i] = -1;
+    }
+    for (int i = 0; i < n; ++i) {
+        int v = order[i];
+        if (v < 0 || v >= n || pos[v] != -1) {
+            return res;
+        }
+        pos[v] = i;
+    }
+
+    for (int e = 0; e < g->edgeCount(); ++e) {
+        const Edge* edge = g->getEdge(e);
+        if (edge != nullptr && pos[edge->from] >= pos[edge->to]) {
+            return res;
+        }
+    }
+
+    res.valid = true;
+    res.optimal = true;
+    return res;
+}
+
+ValidationResult Validator::validateBipartite(Graph* g,
+                                              const int* colour,
+                                              bool reportedConflict,
+                                              const ReferenceAnswer* ref) {
+    ValidationResult res;
+    res.valid = false;
+    res.optimal = false;
+    res.costRatio = 1.0f;
+
+    if (g == nullptr || ref == nullptr || g->directed()) {
+        return res;
+    }
+    if (reportedConflict != ref->cycleExists) {
+        return res;
+    }
+    if (reportedConflict) {
+        res.valid = true;
+        res.optimal = true;
+        return res;
+    }
+
+    if (colour == nullptr) {
+        return res;
+    }
+
+    int n = g->vertexCount();
+    for (int v = 0; v < n; ++v) {
+        if (colour[v] != 0 && colour[v] != 1) {
+            return res;
+        }
+    }
+
+    for (int e = 0; e < g->edgeCount(); ++e) {
+        const Edge* edge = g->getEdge(e);
+        if (edge != nullptr && colour[edge->from] == colour[edge->to]) {
+            return res;
+        }
+    }
+
+    res.valid = true;
+    res.optimal = true;
+    return res;
+}

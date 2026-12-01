@@ -319,6 +319,124 @@ static MissionData* buildMission3_2() {
     return m;
 }
 
+static MissionData* buildMission4_1() {
+    const int V_COUNT = 6;
+    const int E_COUNT = 7;
+    const char* V_LABELS[V_COUNT] = {"Scout", "Hack", "Disable", "Breach", "Grab", "Escape"};
+    const float V_X[V_COUNT] = {90.0f, 220.0f, 350.0f, 480.0f, 600.0f, 725.0f};
+    const float V_Y[V_COUNT] = {290.0f, 170.0f, 390.0f, 170.0f, 390.0f, 280.0f};
+    const int E_FROM[E_COUNT] = {0, 0, 1, 1, 2, 3, 4};
+    const int E_TO[E_COUNT] = {1, 2, 2, 3, 3, 4, 5};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(true);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], 1, 0);
+    }
+
+    copyStr(m->missionTitle, 64, "4.1 Schedule the Heist");
+    copyStr(m->missionText, 512,
+            "Produce a valid topological ordering of the heist tasks (DAG) using Kahn's algorithm. "
+            "Click the next zero in-degree task, or use Step / Run.");
+    m->algorithmType = ALGO_TOPO;
+    m->startVertex = 0;
+    m->endVertex = 5;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    m->referenceAnswer->pathLength = 6;
+    for (int i = 0; i < 6; ++i) {
+        m->referenceAnswer->pathVertices[i] = i;
+    }
+    m->referenceAnswer->cycleExists = false;
+    copyStr(m->referenceAnswer->explanation, 512,
+            "Kahn's algorithm (O(V+E)) repeatedly outputs a vertex with in-degree 0 and decrements "
+            "the in-degrees of its outgoing neighbours. Unique order: Scout -> Hack -> Disable -> Breach -> Grab -> Escape.");
+
+    return m;
+}
+
+static MissionData* buildMission4_2() {
+    const int V_COUNT = 6;
+    const int E_COUNT = 6;
+    const char* V_LABELS[V_COUNT] = {"A", "B", "C", "D", "E", "F"};
+    const float V_X[V_COUNT] = {150.0f, 350.0f, 350.0f, 150.0f, 540.0f, 690.0f};
+    const float V_Y[V_COUNT] = {170.0f, 170.0f, 380.0f, 380.0f, 380.0f, 260.0f};
+    const int E_FROM[E_COUNT] = {0, 1, 2, 3, 2, 4};
+    const int E_TO[E_COUNT] = {1, 2, 3, 0, 4, 5};
+    const int REF_COLOUR[6] = {0, 1, 0, 1, 1, 0};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(false);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], 1, 0);
+    }
+
+    copyStr(m->missionTitle, 64, "4.2 Crew Assignment");
+    copyStr(m->missionText, 512,
+            "Two-colour the crew network using Bipartite BFS so no two connected agents share a team. "
+            "Use 'Odd-Cycle Demo' to inspect a non-bipartite conflict.");
+    m->algorithmType = ALGO_BIPARTITE;
+    m->startVertex = 0;
+    m->endVertex = 5;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    for (int i = 0; i < 6; ++i) {
+        m->referenceAnswer->pathVertices[i] = REF_COLOUR[i];
+    }
+    m->referenceAnswer->pathLength = 6;
+    m->referenceAnswer->cycleExists = false;
+    copyStr(m->referenceAnswer->explanation, 512,
+            "Bipartite BFS (O(V+E)) alternates colours (Group A / Group B) across edges. "
+            "Group A: {A, C, F}, Group B: {B, D, E}. Any odd cycle creates a same-colour conflict edge.");
+
+    return m;
+}
+
+MissionData* LevelManager::loadMission4_2NonBipartite() {
+    const int V_COUNT = 5;
+    const int E_COUNT = 5;
+    const char* V_LABELS[V_COUNT] = {"A", "B", "C", "D", "E"};
+    const float V_X[V_COUNT] = {180.0f, 340.0f, 260.0f, 500.0f, 660.0f};
+    const float V_Y[V_COUNT] = {180.0f, 180.0f, 370.0f, 260.0f, 260.0f};
+    const int E_FROM[E_COUNT] = {0, 1, 2, 1, 3};
+    const int E_TO[E_COUNT] = {1, 2, 0, 3, 4};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(false);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], 1, 0);
+    }
+
+    copyStr(m->missionTitle, 64, "4.2 Crew Assignment (Odd Cycle)");
+    copyStr(m->missionText, 512,
+            "Non-bipartite demo: triangle A-B-C forms an odd cycle. Step or Run Bipartite BFS to see the conflict edge.");
+    m->algorithmType = ALGO_BIPARTITE;
+    m->startVertex = 0;
+    m->endVertex = 4;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    m->referenceAnswer->cycleExists = true;
+    m->referenceAnswer->cycleEdgeId = 2;
+    copyStr(m->referenceAnswer->explanation, 512,
+            "An odd cycle (A-B-C) cannot be 2-coloured: BFS detects a same-colour conflict edge.");
+    return m;
+}
+
 static MissionData* buildPlaceholderMission(int act, int mission) {
     MissionData* m = new MissionData;
     m->graph = new Graph(false);
@@ -368,6 +486,12 @@ MissionData* LevelManager::loadMission(int act, int mission) {
     }
     if (act == 3 && mission == 2) {
         return buildMission3_2();
+    }
+    if (act == 4 && mission == 1) {
+        return buildMission4_1();
+    }
+    if (act == 4 && mission == 2) {
+        return buildMission4_2();
     }
     return buildPlaceholderMission(act, mission);
 }

@@ -206,3 +206,67 @@ ValidationResult Validator::validateBellmanFord(Graph* g,
     }
     return validateShortestPath(path, len, distances[target], g, source, target, ref);
 }
+
+static int valFindParent(int* parent, int x) {
+    if (parent[x] == x) {
+        return x;
+    }
+    parent[x] = valFindParent(parent, parent[x]);
+    return parent[x];
+}
+
+ValidationResult Validator::validateMST(Graph* g,
+                                        const int* mstEdges,
+                                        int mstEdgeCount,
+                                        const ReferenceAnswer* ref) {
+    ValidationResult res;
+    res.valid = false;
+    res.optimal = false;
+    res.costRatio = 1.0f;
+
+    if (g == nullptr || mstEdges == nullptr || ref == nullptr || g->directed()) {
+        return res;
+    }
+
+    int n = g->vertexCount();
+    if (n <= 0 || mstEdgeCount != n - 1) {
+        return res;
+    }
+
+    int ufParent[MAX_V];
+    for (int i = 0; i < n; ++i) {
+        ufParent[i] = i;
+    }
+
+    int totalW = 0;
+    for (int i = 0; i < mstEdgeCount; ++i) {
+        int eid = mstEdges[i];
+        const Edge* edge = g->getEdge(eid);
+        if (edge == nullptr) {
+            return res;
+        }
+        int ru = valFindParent(ufParent, edge->from);
+        int rv = valFindParent(ufParent, edge->to);
+        if (ru == rv) {
+            return res;
+        }
+        ufParent[rv] = ru;
+        totalW += edge->weight;
+    }
+
+    int root0 = valFindParent(ufParent, 0);
+    for (int i = 1; i < n; ++i) {
+        if (valFindParent(ufParent, i) != root0) {
+            return res;
+        }
+    }
+
+    res.valid = true;
+    res.optimal = (totalW == ref->totalCost);
+    if (ref->totalCost > 0) {
+        res.costRatio = static_cast<float>(totalW) / static_cast<float>(ref->totalCost);
+    } else {
+        res.costRatio = 1.0f;
+    }
+    return res;
+}

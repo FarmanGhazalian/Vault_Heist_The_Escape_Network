@@ -231,6 +231,50 @@ static MissionData* buildMission2_2() {
     return m;
 }
 
+static MissionData* buildMission3_1() {
+    const int V_COUNT = 7;
+    const int E_COUNT = 10;
+    const char* V_LABELS[V_COUNT] = {"A", "B", "C", "D", "E", "F", "G"};
+    const float V_X[V_COUNT] = {110.0f, 260.0f, 260.0f, 430.0f, 430.0f, 610.0f, 690.0f};
+    const float V_Y[V_COUNT] = {200.0f, 120.0f, 380.0f, 230.0f, 440.0f, 150.0f, 370.0f};
+    const int E_FROM[E_COUNT] = {0, 0, 1, 1, 1, 2, 3, 3, 4, 5};
+    const int E_TO[E_COUNT] = {1, 2, 2, 3, 5, 3, 4, 5, 6, 6};
+    const int E_WEIGHT[E_COUNT] = {4, 2, 5, 3, 7, 6, 1, 5, 4, 6};
+    const int REF_MST[6] = {6, 1, 3, 0, 8, 7};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(false);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], E_WEIGHT[i], 0);
+    }
+
+    copyStr(m->missionTitle, 64, "3.1 Build the Tunnel");
+    copyStr(m->missionText, 512,
+            "Build a minimum-cost tunnel network connecting all 7 districts. "
+            "Click safe edges in nondecreasing weight order (Kruskal + Union-Find), or use Step / Run.");
+    m->algorithmType = ALGO_KRUSKAL;
+    m->startVertex = 0;
+    m->endVertex = 6;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    m->referenceAnswer->mstEdgeCount = 6;
+    for (int i = 0; i < 6; ++i) {
+        m->referenceAnswer->mstEdges[i] = REF_MST[i];
+    }
+    m->referenceAnswer->totalCost = 19;
+    copyStr(m->referenceAnswer->explanation, 512,
+            "Kruskal's algorithm (O(E log E)) sorts edges by weight and uses Union-Find with path compression "
+            "to accept edges connecting different components while skipping cycles (like B-C w=5). "
+            "The 6 MST edges connect all 7 districts with minimum total weight 19.");
+
+    return m;
+}
+
 static MissionData* buildPlaceholderMission(int act, int mission) {
     MissionData* m = new MissionData;
     m->graph = new Graph(false);
@@ -274,6 +318,9 @@ MissionData* LevelManager::loadMission(int act, int mission) {
     }
     if (act == 2 && mission == 2) {
         return buildMission2_2();
+    }
+    if (act == 3 && mission == 1) {
+        return buildMission3_1();
     }
     return buildPlaceholderMission(act, mission);
 }

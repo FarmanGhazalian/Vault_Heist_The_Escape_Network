@@ -32,6 +32,10 @@ public:
                                                 const int* parentMap,
                                                 bool reportedNegCycle,
                                                 const ReferenceAnswer* ref);
+    static ValidationResult validateMST(Graph* g,
+                                        const int* mstEdges,
+                                        int mstEdgeCount,
+                                        const ReferenceAnswer* ref);
 };
 
 #endif

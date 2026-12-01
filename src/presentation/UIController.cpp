@@ -65,6 +65,10 @@ void UIController::prepareTraversalSnapshots() {
         scoreManager->startRouteMission(currentMission->referenceAnswer->totalCost);
         StateSnapshotList* list = GraphAlgorithms::runBellmanFord(currentMission->graph, currentMission->startVertex);
         animController->setSnapshotList(list);
+    } else if (currentMission->algorithmType == ALGO_KRUSKAL) {
+        scoreManager->startNonRouteMission();
+        StateSnapshotList* list = GraphAlgorithms::runKruskal(currentMission->graph);
+        animController->setSnapshotList(list);
     } else {
         scoreManager->startNonRouteMission();
         animController->setSnapshotList(nullptr);
@@ -404,12 +408,28 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                     } else if (e == snap->highlightEdge) {
                         es = VS_CURRENT;
                     }
+                } else if (currentMission->algorithmType == ALGO_KRUSKAL) {
+                    bool inMst = false;
+                    for (int k = 0; k < snap->mstEdgeCount; ++k) {
+                        if (snap->mstEdges[k] == e) {
+                            inMst = true;
+                            break;
+                        }
+                    }
+                    if (snap->stepType == STEP_REJECT && e == snap->highlightEdge) {
+                        es = VS_REJECTED;
+                    } else if (inMst) {
+                        es = VS_ACCEPTED;
+                    } else if (e == snap->highlightEdge) {
+                        es = VS_CURRENT;
+                    }
                 }
             }
             char wBuf[16];
             wBuf[0] = '\0';
             if (currentMission->algorithmType == ALGO_DIJKSTRA ||
-                currentMission->algorithmType == ALGO_BELLMAN_FORD) {
+                currentMission->algorithmType == ALGO_BELLMAN_FORD ||
+                currentMission->algorithmType == ALGO_KRUSKAL) {
                 std::snprintf(wBuf, sizeof(wBuf), "%d", edge->weight);
             }
             renderer->drawEdge(vf->x, vf->y, vt->x, vt->y, es, wBuf, edge->directed);
@@ -781,6 +801,76 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
             renderer->drawButton("Confirm Route", 630.0f, 662.0f, 170.0f, 42.0f,
                                  hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
         }
+    } else if (currentMission->algorithmType == ALGO_KRUSKAL) {
+        if (questionFeedback == 2) {
+            renderer->drawText("Wrong edge X - pick the cheapest edge that does not form a cycle!",
+                               36.0f, 524.0f, 16, sf::Color(220, 20, 60));
+        } else if (animController->isFinished()) {
+            renderer->drawText("MST complete! Click 'Confirm MST' to validate.",
+                               36.0f, 524.0f, 17, sf::Color(34, 139, 34));
+        } else {
+            renderer->drawText("Click the next cheapest safe edge, or press Step / Run.",
+                               36.0f, 524.0f, 17, sf::Color(160, 172, 188));
+        }
+
+        char lineBuf[16][80];
+        const char* linePtrs[16];
+        int lineCount = 0;
+
+        if (snap != nullptr) {
+            int totalW = 0;
+            for (int k = 0; k < snap->mstEdgeCount; ++k) {
+                const Edge* me = g->getEdge(snap->mstEdges[k]);
+                if (me != nullptr) {
+                    totalW += me->weight;
+                }
+            }
+            std::snprintf(lineBuf[lineCount], 80, "MST Edges: %d / %d   Total Weight: %d",
+                          snap->mstEdgeCount, g->vertexCount() - 1, totalW);
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            int ufPos = std::snprintf(lineBuf[lineCount], 80, "UF:");
+            for (int v = 0; v < g->vertexCount() && ufPos < 72; ++v) {
+                ufPos += std::snprintf(lineBuf[lineCount] + ufPos, 80 - ufPos, " %s:%d",
+                                       g->getVertex(v)->label, snap->distances[v]);
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            for (int i = 0; i < snap->queueSize && lineCount < 15; ++i) {
+                int eid = snap->queueContents[i];
+                const Edge* ed = g->getEdge(eid);
+                if (ed == nullptr) {
+                    continue;
+                }
+                const char* tag = " ";
+                for (int k = 0; k < snap->mstEdgeCount; ++k) {
+                    if (snap->mstEdges[k] == eid) {
+                        tag = "MST";
+                        break;
+                    }
+                }
+                if (eid == snap->highlightEdge && snap->stepType == STEP_REJECT) {
+                    tag = "CYCLE X";
+                } else if (eid == snap->highlightEdge && snap->stepType == STEP_ACCEPT) {
+                    tag = "ADDED";
+                }
+                std::snprintf(lineBuf[lineCount], 80, "  %s-%s (w=%d)  %s",
+                              g->getVertex(ed->from)->label, g->getVertex(ed->to)->label, ed->weight, tag);
+                linePtrs[lineCount] = lineBuf[lineCount];
+                ++lineCount;
+            }
+        }
+
+        statePanel->draw(renderer, 820.0f, 80.0f, 440.0f, 480.0f, "Kruskal + Union-Find", linePtrs, lineCount);
+
+        renderer->drawButton("Step", 20.0f, 662.0f, 140.0f, 42.0f, hitTest(20.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        renderer->drawButton("Run", 174.0f, 662.0f, 140.0f, 42.0f, hitTest(174.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        if (animController->isFinished()) {
+            renderer->drawButton("Confirm MST", 630.0f, 662.0f, 170.0f, 42.0f,
+                                 hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
+        }
     }
 
     renderer->drawPanel(20.0f, 570.0f, 780.0f, 80.0f, "");
@@ -965,6 +1055,31 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
             }
             return;
         }
+    } else if (currentMission->algorithmType == ALGO_KRUSKAL) {
+        if (hitTest(20.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            questionFeedback = 0;
+            scoreManager->markAssisted();
+            animController->stepForward();
+            return;
+        }
+        if (hitTest(174.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            questionFeedback = 0;
+            scoreManager->markAssisted();
+            animController->startRun();
+            return;
+        }
+        if (animController->isFinished() && hitTest(630.0f, 662.0f, 170.0f, 42.0f, pos)) {
+            const StateSnapshot* snap = animController->currentSnapshot();
+            if (snap != nullptr) {
+                ValidationResult vr = Validator::validateMST(
+                    currentMission->graph, snap->mstEdges, snap->mstEdgeCount, currentMission->referenceAnswer);
+                lastValid = vr.valid;
+                lastStars = scoreManager->computeStars(vr.valid, scoreManager->getMistakes());
+                scoreManager->setStars(currentAct, currentMissionNum, lastStars);
+                currentScreen = SCREEN_RESULT;
+            }
+            return;
+        }
     }
 
     if (hitTest(20.0f, 80.0f, 780.0f, 480.0f, pos)) {
@@ -1052,6 +1167,60 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
             } else {
                 animController->stepForward();
             }
+        } else if (currentMission->algorithmType == ALGO_KRUSKAL && !animController->isFinished()) {
+            int clickedEdge = -1;
+            float bestDistSq = 14.0f * 14.0f;
+            for (int e = 0; e < g->edgeCount(); ++e) {
+                const Edge* ed = g->getEdge(e);
+                const Vertex* vf = g->getVertex(ed->from);
+                const Vertex* vt = g->getVertex(ed->to);
+                if (vf == nullptr || vt == nullptr) {
+                    continue;
+                }
+                float vx = vt->x - vf->x;
+                float vy = vt->y - vf->y;
+                float wx = pos.x - vf->x;
+                float wy = pos.y - vf->y;
+                float segLenSq = vx * vx + vy * vy;
+                float t = (segLenSq > 0.001f) ? ((wx * vx + wy * vy) / segLenSq) : 0.0f;
+                if (t < 0.0f) t = 0.0f;
+                if (t > 1.0f) t = 1.0f;
+                float px = vf->x + t * vx;
+                float py = vf->y + t * vy;
+                float dx = pos.x - px;
+                float dy = pos.y - py;
+                float dSq = dx * dx + dy * dy;
+                if (dSq <= bestDistSq) {
+                    bestDistSq = dSq;
+                    clickedEdge = e;
+                }
+            }
+            if (clickedEdge >= 0) {
+                int foundIdx = -1;
+                int expectedE = -1;
+                int total = animController->getTotalCount();
+                for (int i = animController->getCurrentIndex() + 1; i < total; ++i) {
+                    const StateSnapshot* nextSnap = animController->getSnapshotAt(i);
+                    if (nextSnap != nullptr && nextSnap->stepType == STEP_ACCEPT) {
+                        foundIdx = i;
+                        expectedE = nextSnap->highlightEdge;
+                        break;
+                    }
+                }
+                if (foundIdx >= 0) {
+                    if (clickedEdge == expectedE) {
+                        questionFeedback = 0;
+                        while (animController->getCurrentIndex() < foundIdx) {
+                            animController->stepForward();
+                        }
+                    } else {
+                        scoreManager->addMistake();
+                        questionFeedback = 2;
+                    }
+                } else {
+                    animController->stepForward();
+                }
+            }
         }
     }
 }
@@ -1088,6 +1257,9 @@ void UIController::drawResult(sf::Vector2f mousePos) {
                            206.0f, 264.0f, 20, sf::Color(235, 240, 248));
     } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_BELLMAN_FORD) {
         renderer->drawText("Optimal Path: Vault -> B -> C -> E -> Airfield   |   Total Cost: 9   |   Neg Cycle: None",
+                           206.0f, 264.0f, 19, sf::Color(235, 240, 248));
+    } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_KRUSKAL) {
+        renderer->drawText("MST Edges: D-E(1), A-C(2), B-D(3), A-B(4), E-G(4), D-F(5)   |   Total Weight: 19",
                            206.0f, 264.0f, 19, sf::Color(235, 240, 248));
     } else {
         renderer->drawText("Reference Answers:  Q1 = 3 (deg B)   |   Q2 = E (neighbour of F)   |   Q3 = 7 (edges)",

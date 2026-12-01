@@ -570,3 +570,132 @@ StateSnapshotList* GraphAlgorithms::runBellmanFord(Graph* g, int source) {
     pushSnapshot(list, snap);
     return list;
 }
+
+int GraphAlgorithms::findParent(int* parent, int x) {
+    if (parent[x] == x) {
+        return x;
+    }
+    parent[x] = findParent(parent, parent[x]);
+    return parent[x];
+}
+
+bool GraphAlgorithms::unionSets(int* parent, int* rank, int a, int b) {
+    int ra = findParent(parent, a);
+    int rb = findParent(parent, b);
+    if (ra == rb) {
+        return false;
+    }
+    if (rank[ra] < rank[rb]) {
+        parent[ra] = rb;
+    } else if (rank[ra] > rank[rb]) {
+        parent[rb] = ra;
+    } else {
+        parent[rb] = ra;
+        ++rank[ra];
+    }
+    return true;
+}
+
+static void fillKruskalSnapshot(StateSnapshot& s,
+                                int stepType,
+                                int highlightV,
+                                int highlightE,
+                                const int* mstEdges,
+                                int mstCount,
+                                int* ufParent,
+                                const int* sortedEdges,
+                                int edgeCount,
+                                int n) {
+    initSnapshot(s);
+    s.stepType = stepType;
+    s.highlightVertex = highlightV;
+    s.highlightEdge = highlightE;
+    s.mstEdgeCount = mstCount;
+    for (int i = 0; i < mstCount && i < MAX_V; ++i) {
+        s.mstEdges[i] = mstEdges[i];
+    }
+    for (int i = 0; i < n; ++i) {
+        s.distances[i] = GraphAlgorithms::findParent(ufParent, i);
+    }
+    int qCount = (edgeCount < MAX_V) ? edgeCount : MAX_V;
+    s.queueSize = qCount;
+    for (int i = 0; i < qCount; ++i) {
+        s.queueContents[i] = sortedEdges[i];
+    }
+}
+
+StateSnapshotList* GraphAlgorithms::runKruskal(Graph* g) {
+    if (g == nullptr || g->vertexCount() <= 0) {
+        return makeErrorList("Invalid graph for Kruskal");
+    }
+    if (g->directed()) {
+        return makeErrorList("Kruskal requires an undirected graph");
+    }
+
+    int n = g->vertexCount();
+    int m = g->edgeCount();
+    int sortedEdges[MAX_E];
+    for (int i = 0; i < m; ++i) {
+        sortedEdges[i] = i;
+    }
+
+    for (int i = 1; i < m; ++i) {
+        int keyId = sortedEdges[i];
+        int keyW = g->getEdge(keyId)->weight;
+        int j = i - 1;
+        while (j >= 0) {
+            int curId = sortedEdges[j];
+            int curW = g->getEdge(curId)->weight;
+            if (curW > keyW || (curW == keyW && curId > keyId)) {
+                sortedEdges[j + 1] = curId;
+                --j;
+            } else {
+                break;
+            }
+        }
+        sortedEdges[j + 1] = keyId;
+    }
+
+    int ufParent[MAX_V];
+    int ufRank[MAX_V];
+    for (int i = 0; i < n; ++i) {
+        ufParent[i] = i;
+        ufRank[i] = 0;
+    }
+
+    int mstEdges[MAX_V];
+    int mstCount = 0;
+
+    StateSnapshotList* list = createSnapshotList(64);
+    StateSnapshot snap;
+    fillKruskalSnapshot(snap, STEP_INIT, -1, -1, mstEdges, mstCount, ufParent, sortedEdges, m, n);
+    pushSnapshot(list, snap);
+
+    for (int i = 0; i < m; ++i) {
+        int eid = sortedEdges[i];
+        const Edge* edge = g->getEdge(eid);
+        if (edge == nullptr) {
+            continue;
+        }
+        if (unionSets(ufParent, ufRank, edge->from, edge->to)) {
+            mstEdges[mstCount++] = eid;
+            fillKruskalSnapshot(snap, STEP_ACCEPT, edge->from, eid, mstEdges, mstCount, ufParent, sortedEdges, m, n);
+            pushSnapshot(list, snap);
+            if (mstCount == n - 1) {
+                break;
+            }
+        } else {
+            fillKruskalSnapshot(snap, STEP_REJECT, edge->from, eid, mstEdges, mstCount, ufParent, sortedEdges, m, n);
+            pushSnapshot(list, snap);
+        }
+    }
+
+    bool disconnected = (n > 1 && mstCount < n - 1);
+    fillKruskalSnapshot(snap, STEP_DONE, -1, -1, mstEdges, mstCount, ufParent, sortedEdges, m, n);
+    snap.hasError = disconnected;
+    if (disconnected) {
+        copyErrMsg(snap.errorMessage, "Graph is disconnected: minimum spanning forest produced");
+    }
+    pushSnapshot(list, snap);
+    return list;
+}

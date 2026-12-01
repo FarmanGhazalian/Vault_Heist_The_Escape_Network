@@ -365,3 +365,72 @@ ValidationResult Validator::validateBipartite(Graph* g,
     res.optimal = true;
     return res;
 }
+
+static int countComponentsExcluding(const Graph* g, int skipEdge, int skipVertex) {
+    int n = g->vertexCount();
+    bool visited[MAX_V];
+    for (int i = 0; i < MAX_V; ++i) {
+        visited[i] = false;
+    }
+    int queue[MAX_V];
+    int comps = 0;
+    for (int s = 0; s < n; ++s) {
+        if (s == skipVertex || visited[s]) {
+            continue;
+        }
+        int head = 0;
+        int tail = 0;
+        visited[s] = true;
+        queue[tail++] = s;
+        while (head < tail) {
+            int u = queue[head++];
+            AdjNode* curr = g->getNeighbours(u);
+            while (curr != nullptr) {
+                int v = curr->to;
+                if (curr->edgeId != skipEdge && v != skipVertex && !visited[v]) {
+                    visited[v] = true;
+                    queue[tail++] = v;
+                }
+                curr = curr->next;
+            }
+        }
+        ++comps;
+    }
+    return comps;
+}
+
+ValidationResult Validator::validateBridgesArticulation(Graph* g,
+                                                          const bool* isBridge,
+                                                          const bool* isArticulation,
+                                                          const ReferenceAnswer* ref) {
+    ValidationResult res;
+    res.valid = false;
+    res.optimal = false;
+    res.costRatio = 1.0f;
+
+    if (g == nullptr || isBridge == nullptr || isArticulation == nullptr || ref == nullptr || g->directed()) {
+        return res;
+    }
+
+    int baseComps = countComponentsExcluding(g, -1, -1);
+
+    for (int e = 0; e < g->edgeCount(); ++e) {
+        int compsAfter = countComponentsExcluding(g, e, -1);
+        bool actualBridge = (compsAfter > baseComps);
+        if (isBridge[e] != actualBridge) {
+            return res;
+        }
+    }
+
+    for (int v = 0; v < g->vertexCount(); ++v) {
+        int compsAfter = countComponentsExcluding(g, -1, v);
+        bool actualArtic = (compsAfter > baseComps);
+        if (isArticulation[v] != actualArtic) {
+            return res;
+        }
+    }
+
+    res.valid = true;
+    res.optimal = true;
+    return res;
+}

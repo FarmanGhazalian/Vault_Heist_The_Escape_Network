@@ -45,6 +45,10 @@ public:
                                               const int* colour,
                                               bool reportedConflict,
                                               const ReferenceAnswer* ref);
+    static ValidationResult validateBridgesArticulation(Graph* g,
+                                                          const bool* isBridge,
+                                                          const bool* isArticulation,
+                                                          const ReferenceAnswer* ref);
 };
 
 #endif

@@ -1057,3 +1057,123 @@ StateSnapshotList* GraphAlgorithms::runBipartiteBFS(Graph* g) {
     pushSnapshot(list, snap);
     return list;
 }
+
+struct TarjanState {
+    int n;
+    int m;
+    int timer;
+    int disc[MAX_V];
+    int low[MAX_V];
+    int parent[MAX_V];
+    bool isBridge[MAX_E];
+    bool isArtic[MAX_V];
+    int visitOrder[MAX_V];
+    int visitCount;
+    StateSnapshotList* list;
+};
+
+static void emitTarjanSnapshot(TarjanState& st, int stepType, int highlightV, int highlightE) {
+    StateSnapshot snap;
+    initSnapshot(snap);
+    snap.stepType = stepType;
+    snap.highlightVertex = highlightV;
+    snap.highlightEdge = highlightE;
+    snap.visitedCount = st.visitCount;
+    for (int i = 0; i < st.visitCount && i < MAX_V; ++i) {
+        snap.visitedVertices[i] = st.visitOrder[i];
+    }
+    for (int i = 0; i < st.n; ++i) {
+        snap.discTime[i] = st.disc[i];
+        snap.lowLink[i] = st.low[i];
+        snap.parentMap[i] = st.parent[i];
+        snap.isArticulation[i] = st.isArtic[i];
+    }
+    for (int e = 0; e < st.m; ++e) {
+        snap.isBridge[e] = st.isBridge[e];
+    }
+    pushSnapshot(st.list, snap);
+}
+
+static void tarjanDFS(Graph* g, int u, int parentEdgeId, TarjanState& st) {
+    st.disc[u] = st.low[u] = ++st.timer;
+    st.visitOrder[st.visitCount++] = u;
+    int children = 0;
+
+    emitTarjanSnapshot(st, STEP_VISIT, u, parentEdgeId);
+
+    AdjNode* curr = g->getNeighbours(u);
+    while (curr != nullptr) {
+        int v = curr->to;
+        int eid = curr->edgeId;
+        if (eid == parentEdgeId) {
+            curr = curr->next;
+            continue;
+        }
+        if (st.disc[v] != -1) {
+            if (st.disc[v] < st.low[u]) {
+                st.low[u] = st.disc[v];
+            }
+            emitTarjanSnapshot(st, STEP_RELAX, u, eid);
+        } else {
+            ++children;
+            st.parent[v] = u;
+            tarjanDFS(g, v, eid, st);
+            if (st.low[v] < st.low[u]) {
+                st.low[u] = st.low[v];
+            }
+            if (parentEdgeId != -1 && st.low[v] >= st.disc[u]) {
+                st.isArtic[u] = true;
+            }
+            if (st.low[v] > st.disc[u]) {
+                st.isBridge[eid] = true;
+                emitTarjanSnapshot(st, STEP_ACCEPT, u, eid);
+            } else {
+                emitTarjanSnapshot(st, STEP_RELAX, u, eid);
+            }
+        }
+        curr = curr->next;
+    }
+
+    if (parentEdgeId == -1 && children > 1) {
+        st.isArtic[u] = true;
+        emitTarjanSnapshot(st, STEP_ACCEPT, u, -1);
+    }
+}
+
+StateSnapshotList* GraphAlgorithms::runBridgesArticulation(Graph* g) {
+    if (g == nullptr || g->vertexCount() <= 0) {
+        return makeErrorList("Invalid graph for bridges and articulation points");
+    }
+    if (g->directed()) {
+        return makeErrorList("Bridges/articulation points require an undirected graph");
+    }
+
+    TarjanState st;
+    st.n = g->vertexCount();
+    st.m = g->edgeCount();
+    st.timer = 0;
+    st.visitCount = 0;
+    st.list = createSnapshotList(64);
+
+    for (int i = 0; i < MAX_V; ++i) {
+        st.disc[i] = -1;
+        st.low[i] = -1;
+        st.parent[i] = -1;
+        st.isArtic[i] = false;
+        st.visitOrder[i] = -1;
+    }
+    for (int e = 0; e < MAX_E; ++e) {
+        st.isBridge[e] = false;
+    }
+
+    emitTarjanSnapshot(st, STEP_INIT, -1, -1);
+
+    for (int s = 0; s < st.n; ++s) {
+        if (st.disc[s] == -1) {
+            tarjanDFS(g, s, -1, st);
+        }
+    }
+
+    emitTarjanSnapshot(st, STEP_DONE, -1, -1);
+    return st.list;
+}

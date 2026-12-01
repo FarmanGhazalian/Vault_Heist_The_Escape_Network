@@ -34,6 +34,8 @@ struct ReferenceAnswer {
     int cycleEdgeId;
     int settleOrder[MAX_V];
     int settleOrderLength;
+    bool refBridges[MAX_E];
+    bool refArtic[MAX_V];
 };
 
 struct MissionData {

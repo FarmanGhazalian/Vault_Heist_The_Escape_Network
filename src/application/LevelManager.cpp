@@ -19,6 +19,10 @@ static void initReferenceAnswer(ReferenceAnswer* ref) {
         ref->bfsOrder[i] = -1;
         ref->dfsOrder[i] = -1;
         ref->settleOrder[i] = -1;
+        ref->refArtic[i] = false;
+    }
+    for (int e = 0; e < MAX_E; ++e) {
+        ref->refBridges[e] = false;
     }
     for (int i = 0; i < 3; ++i) {
         ref->questionAnswers[i] = -1;
@@ -437,6 +441,50 @@ MissionData* LevelManager::loadMission4_2NonBipartite() {
     return m;
 }
 
+static MissionData* buildMission5_1() {
+    const int V_COUNT = 8;
+    const int E_COUNT = 9;
+    const char* V_LABELS[V_COUNT] = {"A", "B", "C", "D", "E", "F", "G", "H"};
+    const float V_X[V_COUNT] = {100.0f, 100.0f, 250.0f, 400.0f, 540.0f, 660.0f, 660.0f, 755.0f};
+    const float V_Y[V_COUNT] = {180.0f, 380.0f, 280.0f, 280.0f, 280.0f, 170.0f, 390.0f, 170.0f};
+    const int E_FROM[E_COUNT] = {0, 1, 2, 2, 3, 4, 5, 6, 5};
+    const int E_TO[E_COUNT] = {1, 2, 0, 3, 4, 5, 6, 4, 7};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(false);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], 1, 0);
+    }
+
+    copyStr(m->missionTitle, 64, "5.1 Find the Weak Point");
+    copyStr(m->missionText, 512,
+            "Identify all bridges and articulation points using Tarjan's DFS (disc and low values). "
+            "Use Step or Run, then click Confirm Weak Points.");
+    m->algorithmType = ALGO_BRIDGES;
+    m->startVertex = 0;
+    m->endVertex = 7;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    m->referenceAnswer->refBridges[3] = true;
+    m->referenceAnswer->refBridges[4] = true;
+    m->referenceAnswer->refBridges[8] = true;
+    m->referenceAnswer->refArtic[2] = true;
+    m->referenceAnswer->refArtic[3] = true;
+    m->referenceAnswer->refArtic[4] = true;
+    m->referenceAnswer->refArtic[5] = true;
+    copyStr(m->referenceAnswer->explanation, 512,
+            "Tarjan's DFS (O(V+E)) tracks discovery time disc[u] and lowest reachable ancestor low[u]. "
+            "Edge (u,v) is a bridge if low[v] > disc[u]: C-D, D-E, F-H. "
+            "Articulation points (cut vertices) are C, D, E, F.");
+
+    return m;
+}
+
 static MissionData* buildPlaceholderMission(int act, int mission) {
     MissionData* m = new MissionData;
     m->graph = new Graph(false);
@@ -492,6 +540,9 @@ MissionData* LevelManager::loadMission(int act, int mission) {
     }
     if (act == 4 && mission == 2) {
         return buildMission4_2();
+    }
+    if (act == 5 && mission == 1) {
+        return buildMission5_1();
     }
     return buildPlaceholderMission(act, mission);
 }

@@ -82,6 +82,10 @@ void UIController::prepareTraversalSnapshots() {
         scoreManager->startNonRouteMission();
         StateSnapshotList* list = GraphAlgorithms::runBipartiteBFS(currentMission->graph);
         animController->setSnapshotList(list);
+    } else if (currentMission->algorithmType == ALGO_BRIDGES) {
+        scoreManager->startNonRouteMission();
+        StateSnapshotList* list = GraphAlgorithms::runBridgesArticulation(currentMission->graph);
+        animController->setSnapshotList(list);
     } else {
         scoreManager->startNonRouteMission();
         animController->setSnapshotList(nullptr);
@@ -456,6 +460,12 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                     } else if (e == snap->highlightEdge) {
                         es = VS_CURRENT;
                     }
+                } else if (currentMission->algorithmType == ALGO_BRIDGES) {
+                    if (snap->isBridge[e]) {
+                        es = VS_ACCEPTED;
+                    } else if (e == snap->highlightEdge) {
+                        es = VS_CURRENT;
+                    }
                 }
             }
             char wBuf[16];
@@ -487,6 +497,19 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                     vs = VS_ACCEPTED;
                 }
                 if (v == snap->highlightVertex && !snap->cycleFound) {
+                    vs = VS_CURRENT;
+                }
+            } else if (snap != nullptr && currentMission->algorithmType == ALGO_BRIDGES) {
+                for (int i = 0; i < snap->visitedCount; ++i) {
+                    if (snap->visitedVertices[i] == v) {
+                        vs = VS_VISITED;
+                        break;
+                    }
+                }
+                if (snap->isArticulation[v]) {
+                    vs = VS_ACCEPTED;
+                }
+                if (v == snap->highlightVertex) {
                     vs = VS_CURRENT;
                 }
             } else if (snap != nullptr) {
@@ -1139,6 +1162,69 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
             renderer->drawButton("Confirm Teams", 630.0f, 662.0f, 170.0f, 42.0f,
                                  hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
         }
+    } else if (currentMission->algorithmType == ALGO_BRIDGES) {
+        if (animController->isFinished()) {
+            renderer->drawText("Tarjan DFS complete! Click 'Confirm Weak Points' to validate.",
+                               36.0f, 524.0f, 17, sf::Color(34, 139, 34));
+        } else {
+            renderer->drawText("Use Step or Run to trace disc[] and low[] values.",
+                               36.0f, 524.0f, 17, sf::Color(160, 172, 188));
+        }
+
+        char lineBuf[14][80];
+        const char* linePtrs[14];
+        int lineCount = 0;
+
+        if (snap != nullptr) {
+            std::snprintf(lineBuf[lineCount], 80, "Step %d / %d",
+                          animController->getCurrentIndex() + 1, animController->getTotalCount());
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            std::snprintf(lineBuf[lineCount], 80, "Vertex    disc    low     Cut?");
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            for (int v = 0; v < g->vertexCount() && lineCount < 11; ++v) {
+                char dStr[12];
+                char lStr[12];
+                if (snap->discTime[v] < 0) std::snprintf(dStr, sizeof(dStr), "-");
+                else std::snprintf(dStr, sizeof(dStr), "%d", snap->discTime[v]);
+                if (snap->lowLink[v] < 0) std::snprintf(lStr, sizeof(lStr), "-");
+                else std::snprintf(lStr, sizeof(lStr), "%d", snap->lowLink[v]);
+                const char* marker = (v == snap->highlightVertex) ? ">" : " ";
+                std::snprintf(lineBuf[lineCount], 80, "%s %-6s  %-6s  %-6s  %s",
+                              marker, g->getVertex(v)->label, dStr, lStr,
+                              snap->isArticulation[v] ? "YES (OK)" : "-");
+                linePtrs[lineCount] = lineBuf[lineCount];
+                ++lineCount;
+            }
+
+            int bp = std::snprintf(lineBuf[lineCount], 80, "Bridges:");
+            int bFound = 0;
+            for (int e = 0; e < g->edgeCount() && bp < 70; ++e) {
+                if (snap->isBridge[e]) {
+                    const Edge* be = g->getEdge(e);
+                    bp += std::snprintf(lineBuf[lineCount] + bp, 80 - bp, " %s-%s",
+                                        g->getVertex(be->from)->label, g->getVertex(be->to)->label);
+                    ++bFound;
+                }
+            }
+            if (bFound == 0) {
+                std::snprintf(lineBuf[lineCount] + bp, 80 - bp, " [none yet]");
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+        }
+
+        statePanel->draw(renderer, 820.0f, 80.0f, 440.0f, 480.0f, "Tarjan Bridges & Cut Vertices", linePtrs, lineCount);
+
+        renderer->drawButton("Step", 20.0f, 662.0f, 140.0f, 42.0f, hitTest(20.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        renderer->drawButton("Run", 174.0f, 662.0f, 140.0f, 42.0f, hitTest(174.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        if (animController->isFinished()) {
+            renderer->drawButton("Confirm Weak", 630.0f, 662.0f, 170.0f, 42.0f,
+                                 hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
+        }
     }
 
     renderer->drawPanel(20.0f, 570.0f, 780.0f, 80.0f, "");
@@ -1415,6 +1501,27 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
             }
             return;
         }
+    } else if (currentMission->algorithmType == ALGO_BRIDGES) {
+        if (hitTest(20.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            animController->stepForward();
+            return;
+        }
+        if (hitTest(174.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            animController->startRun();
+            return;
+        }
+        if (animController->isFinished() && hitTest(630.0f, 662.0f, 170.0f, 42.0f, pos)) {
+            const StateSnapshot* snap = animController->currentSnapshot();
+            if (snap != nullptr) {
+                ValidationResult vr = Validator::validateBridgesArticulation(
+                    currentMission->graph, snap->isBridge, snap->isArticulation, currentMission->referenceAnswer);
+                lastValid = vr.valid;
+                lastStars = scoreManager->computeStars(vr.valid, scoreManager->getMistakes());
+                scoreManager->setStars(currentAct, currentMissionNum, lastStars);
+                currentScreen = SCREEN_RESULT;
+            }
+            return;
+        }
     }
 
     if (hitTest(20.0f, 80.0f, 780.0f, 480.0f, pos)) {
@@ -1635,6 +1742,9 @@ void UIController::drawResult(sf::Vector2f mousePos) {
                            206.0f, 264.0f, 19, sf::Color(235, 240, 248));
     } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_BIPARTITE) {
         renderer->drawText("Bipartite Teams: Group A = {A, C, F}   |   Group B = {B, D, E}   |   No Conflicts",
+                           206.0f, 264.0f, 19, sf::Color(235, 240, 248));
+    } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_BRIDGES) {
+        renderer->drawText("Bridges: C-D, D-E, F-H   |   Articulation Points: C, D, E, F",
                            206.0f, 264.0f, 19, sf::Color(235, 240, 248));
     } else {
         renderer->drawText("Reference Answers:  Q1 = 3 (deg B)   |   Q2 = E (neighbour of F)   |   Q3 = 7 (edges)",

@@ -25,6 +25,13 @@ public:
                                                  int source,
                                                  int target,
                                                  const ReferenceAnswer* ref);
+    static ValidationResult validateBellmanFord(Graph* g,
+                                                int source,
+                                                int target,
+                                                const int* distances,
+                                                const int* parentMap,
+                                                bool reportedNegCycle,
+                                                const ReferenceAnswer* ref);
 };
 
 #endif

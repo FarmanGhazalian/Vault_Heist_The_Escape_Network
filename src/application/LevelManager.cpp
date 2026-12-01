@@ -186,6 +186,51 @@ static MissionData* buildMission2_1() {
     return m;
 }
 
+static MissionData* buildMission2_2() {
+    const int V_COUNT = 7;
+    const int E_COUNT = 9;
+    const char* V_LABELS[V_COUNT] = {"Vault", "A", "B", "C", "D", "E", "Airfield"};
+    const float V_X[V_COUNT] = {90.0f, 240.0f, 240.0f, 430.0f, 430.0f, 580.0f, 725.0f};
+    const float V_Y[V_COUNT] = {300.0f, 160.0f, 440.0f, 160.0f, 440.0f, 300.0f, 300.0f};
+    const int E_FROM[E_COUNT] = {0, 0, 1, 1, 2, 2, 3, 4, 5};
+    const int E_TO[E_COUNT] = {1, 2, 3, 4, 3, 4, 5, 5, 6};
+    const int E_WEIGHT[E_COUNT] = {6, 7, 5, -4, -3, 9, 2, 7, 3};
+    const int REF_PATH[5] = {0, 2, 3, 5, 6};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(true);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], E_WEIGHT[i], 0);
+    }
+
+    copyStr(m->missionTitle, 64, "2.2 Toll Trap");
+    copyStr(m->missionText, 512,
+            "Step through Bellman-Ford (V-1 passes) to handle negative toll-rebate edges "
+            "and check for any reachable negative cycle from the Vault.");
+    m->algorithmType = ALGO_BELLMAN_FORD;
+    m->startVertex = 0;
+    m->endVertex = 6;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    m->referenceAnswer->pathLength = 5;
+    for (int i = 0; i < 5; ++i) {
+        m->referenceAnswer->pathVertices[i] = REF_PATH[i];
+    }
+    m->referenceAnswer->totalCost = 9;
+    m->referenceAnswer->cycleExists = false;
+    copyStr(m->referenceAnswer->explanation, 512,
+            "Bellman-Ford (O(VE)) relaxes all edges V-1 times, safely handling negative weights (-4, -3) "
+            "without altering edge weights. Pass V checks for reachable negative cycles (none here). "
+            "Optimal path: Vault -> B -> C -> E -> Airfield with total cost 9.");
+
+    return m;
+}
+
 static MissionData* buildPlaceholderMission(int act, int mission) {
     MissionData* m = new MissionData;
     m->graph = new Graph(false);
@@ -226,6 +271,9 @@ MissionData* LevelManager::loadMission(int act, int mission) {
     }
     if (act == 2 && mission == 1) {
         return buildMission2_1();
+    }
+    if (act == 2 && mission == 2) {
+        return buildMission2_2();
     }
     return buildPlaceholderMission(act, mission);
 }

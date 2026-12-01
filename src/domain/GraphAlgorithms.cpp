@@ -472,3 +472,101 @@ int GraphAlgorithms::reconstructPath(const int* parentMap, int source, int targe
     }
     return len;
 }
+
+static bool bfRelaxEdge(int u, int v, int w, int* dist, int* parent) {
+    if (dist[u] != INF_DIST && dist[u] + w < dist[v]) {
+        dist[v] = dist[u] + w;
+        parent[v] = u;
+        return true;
+    }
+    return false;
+}
+
+StateSnapshotList* GraphAlgorithms::runBellmanFord(Graph* g, int source) {
+    if (g == nullptr || source < 0 || source >= g->vertexCount()) {
+        return makeErrorList("Invalid graph or source vertex for Bellman-Ford");
+    }
+
+    int n = g->vertexCount();
+    int m = g->edgeCount();
+    int dist[MAX_V];
+    int parent[MAX_V];
+    int dummyVisited[MAX_V];
+
+    for (int i = 0; i < MAX_V; ++i) {
+        dist[i] = INF_DIST;
+        parent[i] = -1;
+        dummyVisited[i] = -1;
+    }
+    dist[source] = 0;
+
+    StateSnapshotList* list = createSnapshotList(64);
+    StateSnapshot snap;
+    int passInfo[1] = {0};
+    fillSnapshotArrays(snap, STEP_INIT, source, -1, dummyVisited, 0,
+                       passInfo, 0, 1, dist, parent, nullptr, false, -1, n);
+    pushSnapshot(list, snap);
+
+    for (int pass = 1; pass <= n - 1; ++pass) {
+        passInfo[0] = pass;
+        for (int e = 0; e < m; ++e) {
+            const Edge* edge = g->getEdge(e);
+            if (edge == nullptr) {
+                continue;
+            }
+            if (bfRelaxEdge(edge->from, edge->to, edge->weight, dist, parent)) {
+                fillSnapshotArrays(snap, STEP_RELAX, edge->to, e, dummyVisited, 0,
+                                   passInfo, 0, 1, dist, parent, nullptr, false, -1, n);
+                pushSnapshot(list, snap);
+            }
+            if (!edge->directed && bfRelaxEdge(edge->to, edge->from, edge->weight, dist, parent)) {
+                fillSnapshotArrays(snap, STEP_RELAX, edge->from, e, dummyVisited, 0,
+                                   passInfo, 0, 1, dist, parent, nullptr, false, -1, n);
+                pushSnapshot(list, snap);
+            }
+        }
+        fillSnapshotArrays(snap, STEP_PASS_END, -1, -1, dummyVisited, 0,
+                           passInfo, 0, 1, dist, parent, nullptr, false, -1, n);
+        pushSnapshot(list, snap);
+    }
+
+    bool negCycle = false;
+    int negEdge = -1;
+    int negVert = -1;
+    for (int e = 0; e < m; ++e) {
+        const Edge* edge = g->getEdge(e);
+        if (edge == nullptr) {
+            continue;
+        }
+        if (dist[edge->from] != INF_DIST && dist[edge->from] + edge->weight < dist[edge->to]) {
+            negCycle = true;
+            negEdge = e;
+            negVert = edge->to;
+            break;
+        }
+        if (!edge->directed && dist[edge->to] != INF_DIST && dist[edge->to] + edge->weight < dist[edge->from]) {
+            negCycle = true;
+            negEdge = e;
+            negVert = edge->from;
+            break;
+        }
+    }
+
+    if (negCycle) {
+        passInfo[0] = n;
+        fillSnapshotArrays(snap, STEP_CYCLE_FOUND, negVert, negEdge, dummyVisited, 0,
+                           passInfo, 0, 1, dist, parent, nullptr, true, negEdge, n);
+        snap.hasError = true;
+        copyErrMsg(snap.errorMessage, "Reachable negative cycle detected");
+        pushSnapshot(list, snap);
+    }
+
+    fillSnapshotArrays(snap, STEP_DONE, -1, -1, dummyVisited, 0,
+                       passInfo, 0, 0, dist, parent, nullptr, negCycle, negEdge, n);
+    snap.hasError = negCycle;
+    if (negCycle) {
+        copyErrMsg(snap.errorMessage, "Reachable negative cycle detected");
+    }
+    pushSnapshot(list, snap);
+    return list;
+}

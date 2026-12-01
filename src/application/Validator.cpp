@@ -160,3 +160,49 @@ ValidationResult Validator::validateShortestPath(const int* path,
     }
     return res;
 }
+
+ValidationResult Validator::validateBellmanFord(Graph* g,
+                                                int source,
+                                                int target,
+                                                const int* distances,
+                                                const int* parentMap,
+                                                bool reportedNegCycle,
+                                                const ReferenceAnswer* ref) {
+    ValidationResult res;
+    res.valid = false;
+    res.optimal = false;
+    res.costRatio = 1.0f;
+
+    if (g == nullptr || distances == nullptr || parentMap == nullptr || ref == nullptr) {
+        return res;
+    }
+    if (reportedNegCycle != ref->cycleExists) {
+        return res;
+    }
+    if (reportedNegCycle) {
+        res.valid = true;
+        res.optimal = true;
+        res.costRatio = 1.0f;
+        return res;
+    }
+
+    int rev[MAX_V];
+    int len = 0;
+    int curr = target;
+    while (curr != -1 && len < MAX_V) {
+        rev[len++] = curr;
+        if (curr == source) {
+            break;
+        }
+        curr = parentMap[curr];
+    }
+    if (len == 0 || rev[len - 1] != source) {
+        return res;
+    }
+
+    int path[MAX_V];
+    for (int i = 0; i < len; ++i) {
+        path[i] = rev[len - 1 - i];
+    }
+    return validateShortestPath(path, len, distances[target], g, source, target, ref);
+}

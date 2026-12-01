@@ -61,6 +61,10 @@ void UIController::prepareTraversalSnapshots() {
         scoreManager->startRouteMission(currentMission->referenceAnswer->totalCost);
         StateSnapshotList* list = GraphAlgorithms::runDijkstra(currentMission->graph, currentMission->startVertex);
         animController->setSnapshotList(list);
+    } else if (currentMission->algorithmType == ALGO_BELLMAN_FORD) {
+        scoreManager->startRouteMission(currentMission->referenceAnswer->totalCost);
+        StateSnapshotList* list = GraphAlgorithms::runBellmanFord(currentMission->graph, currentMission->startVertex);
+        animController->setSnapshotList(list);
     } else {
         scoreManager->startNonRouteMission();
         animController->setSnapshotList(nullptr);
@@ -340,6 +344,35 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                 }
             }
         }
+    } else if (currentMission->algorithmType == ALGO_BELLMAN_FORD && snap != nullptr && animController->isFinished()) {
+        if (!snap->cycleFound) {
+            routeLen = GraphAlgorithms::reconstructPath(
+                snap->parentMap, currentMission->startVertex, currentMission->endVertex, routePath);
+            if (!routeHeatApplied && routeLen > 1) {
+                for (int i = 0; i < routeLen - 1; ++i) {
+                    int u = routePath[i];
+                    int v = routePath[i + 1];
+                    int bestW = INF_DIST;
+                    AdjNode* c = g->getNeighbours(u);
+                    while (c != nullptr) {
+                        if (c->to == v && c->weight < bestW) {
+                            bestW = c->weight;
+                        }
+                        c = c->next;
+                    }
+                    int heatPenalty = (bestW > 0) ? bestW : 1;
+                    scoreManager->addHeat(heatPenalty);
+                }
+                routeHeatApplied = true;
+                if (scoreManager->isOver()) {
+                    heatFailed = true;
+                    lastValid = false;
+                    lastStars = 0;
+                    currentScreen = SCREEN_RESULT;
+                    return;
+                }
+            }
+        }
     }
 
     for (int e = 0; e < g->edgeCount(); ++e) {
@@ -355,7 +388,8 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                     } else if (e == snap->highlightEdge) {
                         es = (snap->stepType == STEP_ENQUEUE) ? VS_FRONTIER : VS_CURRENT;
                     }
-                } else if (currentMission->algorithmType == ALGO_DIJKSTRA) {
+                } else if (currentMission->algorithmType == ALGO_DIJKSTRA ||
+                           currentMission->algorithmType == ALGO_BELLMAN_FORD) {
                     bool onRoute = false;
                     for (int k = 0; k < routeLen - 1; ++k) {
                         if (edge->from == routePath[k] && edge->to == routePath[k + 1]) {
@@ -363,7 +397,9 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                             break;
                         }
                     }
-                    if (onRoute) {
+                    if (snap->cycleFound && e == snap->cycleEdge) {
+                        es = VS_REJECTED;
+                    } else if (onRoute) {
                         es = VS_ACCEPTED;
                     } else if (e == snap->highlightEdge) {
                         es = VS_CURRENT;
@@ -372,7 +408,8 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
             }
             char wBuf[16];
             wBuf[0] = '\0';
-            if (currentMission->algorithmType == ALGO_DIJKSTRA) {
+            if (currentMission->algorithmType == ALGO_DIJKSTRA ||
+                currentMission->algorithmType == ALGO_BELLMAN_FORD) {
                 std::snprintf(wBuf, sizeof(wBuf), "%d", edge->weight);
             }
             renderer->drawEdge(vf->x, vf->y, vt->x, vt->y, es, wBuf, edge->directed);
@@ -687,6 +724,63 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
             renderer->drawButton("Confirm Route", 630.0f, 662.0f, 170.0f, 42.0f,
                                  hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
         }
+    } else if (currentMission->algorithmType == ALGO_BELLMAN_FORD) {
+        if (animController->isFinished()) {
+            renderer->drawText("Bellman-Ford complete! Click 'Confirm Route' to validate.",
+                               36.0f, 524.0f, 17, sf::Color(34, 139, 34));
+        } else {
+            renderer->drawText("Use Step or Run to execute V-1 relaxation passes and negative cycle check.",
+                               36.0f, 524.0f, 17, sf::Color(160, 172, 188));
+        }
+
+        char lineBuf[14][80];
+        const char* linePtrs[14];
+        int lineCount = 0;
+
+        if (snap != nullptr) {
+            int passNum = (snap->queueSize > 0) ? snap->queueContents[0] : (g->vertexCount() - 1);
+            std::snprintf(lineBuf[lineCount], 80, "Step %d / %d  (Pass %d of %d)",
+                          animController->getCurrentIndex() + 1, animController->getTotalCount(),
+                          passNum, g->vertexCount() - 1);
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            std::snprintf(lineBuf[lineCount], 80, "  Vertex    Dist    Parent");
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            for (int v = 0; v < g->vertexCount() && lineCount < 12; ++v) {
+                const char* marker = (v == snap->highlightVertex) ? ">" : " ";
+                char distStr[16];
+                if (snap->distances[v] >= INF_DIST) {
+                    std::snprintf(distStr, sizeof(distStr), "INF");
+                } else {
+                    std::snprintf(distStr, sizeof(distStr), "%d", snap->distances[v]);
+                }
+                const char* parStr = "-";
+                if (snap->parentMap[v] >= 0) {
+                    parStr = g->getVertex(snap->parentMap[v])->label;
+                }
+                std::snprintf(lineBuf[lineCount], 80, "%s %-8s  %-6s  %s",
+                              marker, g->getVertex(v)->label, distStr, parStr);
+                linePtrs[lineCount] = lineBuf[lineCount];
+                ++lineCount;
+            }
+
+            std::snprintf(lineBuf[lineCount], 80, "Neg Cycle: %s",
+                          snap->cycleFound ? "YES (reachable!)" : "None");
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+        }
+
+        statePanel->draw(renderer, 820.0f, 80.0f, 440.0f, 480.0f, "Bellman-Ford Distances", linePtrs, lineCount);
+
+        renderer->drawButton("Step", 20.0f, 662.0f, 140.0f, 42.0f, hitTest(20.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        renderer->drawButton("Run", 174.0f, 662.0f, 140.0f, 42.0f, hitTest(174.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        if (animController->isFinished()) {
+            renderer->drawButton("Confirm Route", 630.0f, 662.0f, 170.0f, 42.0f,
+                                 hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
+        }
     }
 
     renderer->drawPanel(20.0f, 570.0f, 780.0f, 80.0f, "");
@@ -841,6 +935,36 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
             }
             return;
         }
+    } else if (currentMission->algorithmType == ALGO_BELLMAN_FORD) {
+        if (hitTest(20.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            animController->stepForward();
+            return;
+        }
+        if (hitTest(174.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            animController->startRun();
+            return;
+        }
+        if (animController->isFinished() && hitTest(630.0f, 662.0f, 170.0f, 42.0f, pos)) {
+            const StateSnapshot* snap = animController->currentSnapshot();
+            if (snap != nullptr) {
+                ValidationResult vr = Validator::validateBellmanFord(
+                    currentMission->graph,
+                    currentMission->startVertex,
+                    currentMission->endVertex,
+                    snap->distances,
+                    snap->parentMap,
+                    snap->cycleFound,
+                    currentMission->referenceAnswer);
+                lastValid = vr.valid && !scoreManager->isOver();
+                int playerCost = snap->distances[currentMission->endVertex];
+                lastStars = scoreManager->computeStars(
+                    vr.valid, vr.optimal, playerCost,
+                    currentMission->referenceAnswer->totalCost, scoreManager->getMistakes());
+                scoreManager->setStars(currentAct, currentMissionNum, lastStars);
+                currentScreen = SCREEN_RESULT;
+            }
+            return;
+        }
     }
 
     if (hitTest(20.0f, 80.0f, 780.0f, 480.0f, pos)) {
@@ -962,6 +1086,9 @@ void UIController::drawResult(sf::Vector2f mousePos) {
     } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_DIJKSTRA) {
         renderer->drawText("Optimal Path: Vault -> A -> D -> C -> F -> Airfield   |   Total Cost: 14",
                            206.0f, 264.0f, 20, sf::Color(235, 240, 248));
+    } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_BELLMAN_FORD) {
+        renderer->drawText("Optimal Path: Vault -> B -> C -> E -> Airfield   |   Total Cost: 9   |   Neg Cycle: None",
+                           206.0f, 264.0f, 19, sf::Color(235, 240, 248));
     } else {
         renderer->drawText("Reference Answers:  Q1 = 3 (deg B)   |   Q2 = E (neighbour of F)   |   Q3 = 7 (edges)",
                            206.0f, 264.0f, 20, sf::Color(235, 240, 248));

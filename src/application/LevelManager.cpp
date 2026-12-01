@@ -275,6 +275,50 @@ static MissionData* buildMission3_1() {
     return m;
 }
 
+static MissionData* buildMission3_2() {
+    const int V_COUNT = 7;
+    const int E_COUNT = 11;
+    const char* V_LABELS[V_COUNT] = {"Plant", "A", "B", "C", "D", "E", "F"};
+    const float V_X[V_COUNT] = {100.0f, 250.0f, 250.0f, 430.0f, 560.0f, 560.0f, 710.0f};
+    const float V_Y[V_COUNT] = {300.0f, 140.0f, 440.0f, 290.0f, 140.0f, 440.0f, 290.0f};
+    const int E_FROM[E_COUNT] = {0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 5};
+    const int E_TO[E_COUNT] = {1, 2, 3, 3, 4, 3, 5, 4, 5, 6, 6};
+    const int E_WEIGHT[E_COUNT] = {3, 5, 7, 2, 6, 4, 8, 4, 3, 2, 5};
+    const int REF_MST[6] = {0, 3, 8, 5, 7, 9};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(false);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], E_WEIGHT[i], 0);
+    }
+
+    copyStr(m->missionTitle, 64, "3.2 Power the District");
+    copyStr(m->missionText, 512,
+            "Grow a Minimum Spanning Tree from the Plant using Prim's algorithm. "
+            "Click the cheapest blue crossing edge to expand the power grid, or use Step / Run.");
+    m->algorithmType = ALGO_PRIM;
+    m->startVertex = 0;
+    m->endVertex = 6;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    m->referenceAnswer->mstEdgeCount = 6;
+    for (int i = 0; i < 6; ++i) {
+        m->referenceAnswer->mstEdges[i] = REF_MST[i];
+    }
+    m->referenceAnswer->totalCost = 18;
+    copyStr(m->referenceAnswer->explanation, 512,
+            "Prim's algorithm (O(E log V) with a binary min-heap) grows a single tree from Plant by "
+            "repeatedly selecting the cheapest crossing edge to an unvisited vertex: "
+            "Plant-A(3), A-C(2), C-E(3), B-C(4), C-D(4), D-F(2) = total weight 18.");
+
+    return m;
+}
+
 static MissionData* buildPlaceholderMission(int act, int mission) {
     MissionData* m = new MissionData;
     m->graph = new Graph(false);
@@ -321,6 +365,9 @@ MissionData* LevelManager::loadMission(int act, int mission) {
     }
     if (act == 3 && mission == 1) {
         return buildMission3_1();
+    }
+    if (act == 3 && mission == 2) {
+        return buildMission3_2();
     }
     return buildPlaceholderMission(act, mission);
 }

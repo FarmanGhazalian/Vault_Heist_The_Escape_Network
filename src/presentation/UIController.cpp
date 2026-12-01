@@ -69,6 +69,10 @@ void UIController::prepareTraversalSnapshots() {
         scoreManager->startNonRouteMission();
         StateSnapshotList* list = GraphAlgorithms::runKruskal(currentMission->graph);
         animController->setSnapshotList(list);
+    } else if (currentMission->algorithmType == ALGO_PRIM) {
+        scoreManager->startNonRouteMission();
+        StateSnapshotList* list = GraphAlgorithms::runPrim(currentMission->graph, currentMission->startVertex);
+        animController->setSnapshotList(list);
     } else {
         scoreManager->startNonRouteMission();
         animController->setSnapshotList(nullptr);
@@ -408,12 +412,22 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                     } else if (e == snap->highlightEdge) {
                         es = VS_CURRENT;
                     }
-                } else if (currentMission->algorithmType == ALGO_KRUSKAL) {
+                } else if (currentMission->algorithmType == ALGO_KRUSKAL ||
+                           currentMission->algorithmType == ALGO_PRIM) {
                     bool inMst = false;
                     for (int k = 0; k < snap->mstEdgeCount; ++k) {
                         if (snap->mstEdges[k] == e) {
                             inMst = true;
                             break;
+                        }
+                    }
+                    bool isCandidate = false;
+                    if (currentMission->algorithmType == ALGO_PRIM) {
+                        for (int k = 0; k < snap->queueSize; ++k) {
+                            if (snap->queueContents[k] == e) {
+                                isCandidate = true;
+                                break;
+                            }
                         }
                     }
                     if (snap->stepType == STEP_REJECT && e == snap->highlightEdge) {
@@ -422,6 +436,8 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                         es = VS_ACCEPTED;
                     } else if (e == snap->highlightEdge) {
                         es = VS_CURRENT;
+                    } else if (isCandidate) {
+                        es = VS_FRONTIER;
                     }
                 }
             }
@@ -429,7 +445,8 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
             wBuf[0] = '\0';
             if (currentMission->algorithmType == ALGO_DIJKSTRA ||
                 currentMission->algorithmType == ALGO_BELLMAN_FORD ||
-                currentMission->algorithmType == ALGO_KRUSKAL) {
+                currentMission->algorithmType == ALGO_KRUSKAL ||
+                currentMission->algorithmType == ALGO_PRIM) {
                 std::snprintf(wBuf, sizeof(wBuf), "%d", edge->weight);
             }
             renderer->drawEdge(vf->x, vf->y, vt->x, vt->y, es, wBuf, edge->directed);
@@ -871,6 +888,83 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
             renderer->drawButton("Confirm MST", 630.0f, 662.0f, 170.0f, 42.0f,
                                  hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
         }
+    } else if (currentMission->algorithmType == ALGO_PRIM) {
+        if (questionFeedback == 2) {
+            renderer->drawText("Wrong edge X - pick the cheapest blue crossing edge!",
+                               36.0f, 524.0f, 16, sf::Color(220, 20, 60));
+        } else if (animController->isFinished()) {
+            renderer->drawText("Prim MST complete! Click 'Confirm MST' to validate.",
+                               36.0f, 524.0f, 17, sf::Color(34, 139, 34));
+        } else {
+            renderer->drawText("Click the cheapest crossing edge from the tree, or press Step / Run.",
+                               36.0f, 524.0f, 17, sf::Color(160, 172, 188));
+        }
+
+        char lineBuf[16][80];
+        const char* linePtrs[16];
+        int lineCount = 0;
+
+        if (snap != nullptr) {
+            int totalW = 0;
+            for (int k = 0; k < snap->mstEdgeCount; ++k) {
+                const Edge* me = g->getEdge(snap->mstEdges[k]);
+                if (me != nullptr) {
+                    totalW += me->weight;
+                }
+            }
+            std::snprintf(lineBuf[lineCount], 80, "MST Edges: %d / %d   Total Weight: %d",
+                          snap->mstEdgeCount, g->vertexCount() - 1, totalW);
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            int tp = std::snprintf(lineBuf[lineCount], 80, "Tree:");
+            for (int i = 0; i < snap->visitedCount && tp < 72; ++i) {
+                const Vertex* tv = g->getVertex(snap->visitedVertices[i]);
+                if (tv != nullptr) {
+                    tp += std::snprintf(lineBuf[lineCount] + tp, 80 - tp, " %s", tv->label);
+                }
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            std::snprintf(lineBuf[lineCount], 80, "Candidate Crossing Edges:");
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            for (int i = 0; i < snap->queueSize && lineCount < 10; ++i) {
+                int eid = snap->queueContents[i];
+                const Edge* ed = g->getEdge(eid);
+                if (ed != nullptr) {
+                    std::snprintf(lineBuf[lineCount], 80, "  %s-%s (w=%d)",
+                                  g->getVertex(ed->from)->label, g->getVertex(ed->to)->label, ed->weight);
+                    linePtrs[lineCount] = lineBuf[lineCount];
+                    ++lineCount;
+                }
+            }
+
+            std::snprintf(lineBuf[lineCount], 80, "Selected MST Edges:");
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            for (int i = 0; i < snap->mstEdgeCount && lineCount < 16; ++i) {
+                const Edge* ed = g->getEdge(snap->mstEdges[i]);
+                if (ed != nullptr) {
+                    std::snprintf(lineBuf[lineCount], 80, "  %s-%s (w=%d)  OK",
+                                  g->getVertex(ed->from)->label, g->getVertex(ed->to)->label, ed->weight);
+                    linePtrs[lineCount] = lineBuf[lineCount];
+                    ++lineCount;
+                }
+            }
+        }
+
+        statePanel->draw(renderer, 820.0f, 80.0f, 440.0f, 480.0f, "Prim MST State", linePtrs, lineCount);
+
+        renderer->drawButton("Step", 20.0f, 662.0f, 140.0f, 42.0f, hitTest(20.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        renderer->drawButton("Run", 174.0f, 662.0f, 140.0f, 42.0f, hitTest(174.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        if (animController->isFinished()) {
+            renderer->drawButton("Confirm MST", 630.0f, 662.0f, 170.0f, 42.0f,
+                                 hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
+        }
     }
 
     renderer->drawPanel(20.0f, 570.0f, 780.0f, 80.0f, "");
@@ -1055,7 +1149,8 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
             }
             return;
         }
-    } else if (currentMission->algorithmType == ALGO_KRUSKAL) {
+    } else if (currentMission->algorithmType == ALGO_KRUSKAL ||
+               currentMission->algorithmType == ALGO_PRIM) {
         if (hitTest(20.0f, 662.0f, 140.0f, 42.0f, pos)) {
             questionFeedback = 0;
             scoreManager->markAssisted();
@@ -1167,7 +1262,8 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
             } else {
                 animController->stepForward();
             }
-        } else if (currentMission->algorithmType == ALGO_KRUSKAL && !animController->isFinished()) {
+        } else if ((currentMission->algorithmType == ALGO_KRUSKAL ||
+                    currentMission->algorithmType == ALGO_PRIM) && !animController->isFinished()) {
             int clickedEdge = -1;
             float bestDistSq = 14.0f * 14.0f;
             for (int e = 0; e < g->edgeCount(); ++e) {
@@ -1261,6 +1357,9 @@ void UIController::drawResult(sf::Vector2f mousePos) {
     } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_KRUSKAL) {
         renderer->drawText("MST Edges: D-E(1), A-C(2), B-D(3), A-B(4), E-G(4), D-F(5)   |   Total Weight: 19",
                            206.0f, 264.0f, 19, sf::Color(235, 240, 248));
+    } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_PRIM) {
+        renderer->drawText("MST Edges: Plant-A(3), A-C(2), C-E(3), B-C(4), C-D(4), D-F(2)   |   Total Weight: 18",
+                           206.0f, 264.0f, 18, sf::Color(235, 240, 248));
     } else {
         renderer->drawText("Reference Answers:  Q1 = 3 (deg B)   |   Q2 = E (neighbour of F)   |   Q3 = 7 (edges)",
                            206.0f, 264.0f, 20, sf::Color(235, 240, 248));

@@ -699,3 +699,183 @@ StateSnapshotList* GraphAlgorithms::runKruskal(Graph* g) {
     pushSnapshot(list, snap);
     return list;
 }
+
+struct PrimHeapNode {
+    int weight;
+    int edgeId;
+    int to;
+    int from;
+};
+
+static bool primHeapLess(const PrimHeapNode& a, const PrimHeapNode& b) {
+    if (a.weight != b.weight) {
+        return a.weight < b.weight;
+    }
+    return a.edgeId < b.edgeId;
+}
+
+static void primHeapPush(PrimHeapNode* heap, int& heapSize, int maxCap, int weight, int edgeId, int from, int to) {
+    if (heapSize >= maxCap) {
+        return;
+    }
+    int idx = heapSize++;
+    heap[idx].weight = weight;
+    heap[idx].edgeId = edgeId;
+    heap[idx].from = from;
+    heap[idx].to = to;
+    while (idx > 0) {
+        int parent = (idx - 1) / 2;
+        if (primHeapLess(heap[idx], heap[parent])) {
+            PrimHeapNode tmp = heap[idx];
+            heap[idx] = heap[parent];
+            heap[parent] = tmp;
+            idx = parent;
+        } else {
+            break;
+        }
+    }
+}
+
+static PrimHeapNode primHeapPop(PrimHeapNode* heap, int& heapSize) {
+    PrimHeapNode top = heap[0];
+    --heapSize;
+    if (heapSize > 0) {
+        heap[0] = heap[heapSize];
+        int idx = 0;
+        while (true) {
+            int left = 2 * idx + 1;
+            int right = 2 * idx + 2;
+            int smallest = idx;
+            if (left < heapSize && primHeapLess(heap[left], heap[smallest])) {
+                smallest = left;
+            }
+            if (right < heapSize && primHeapLess(heap[right], heap[smallest])) {
+                smallest = right;
+            }
+            if (smallest != idx) {
+                PrimHeapNode tmp = heap[idx];
+                heap[idx] = heap[smallest];
+                heap[smallest] = tmp;
+                idx = smallest;
+            } else {
+                break;
+            }
+        }
+    }
+    return top;
+}
+
+static int collectPrimCandidates(const Graph* g, const bool* inTree, int* outEdges) {
+    int count = 0;
+    for (int e = 0; e < g->edgeCount() && count < MAX_V; ++e) {
+        const Edge* edge = g->getEdge(e);
+        if (edge != nullptr && (inTree[edge->from] != inTree[edge->to])) {
+            outEdges[count++] = e;
+        }
+    }
+    return count;
+}
+
+static void fillPrimSnapshot(StateSnapshot& s,
+                             int stepType,
+                             int highlightV,
+                             int highlightE,
+                             const int* treeVerts,
+                             int treeCount,
+                             const int* mstEdges,
+                             int mstCount,
+                             const int* candidates,
+                             int candCount) {
+    initSnapshot(s);
+    s.stepType = stepType;
+    s.highlightVertex = highlightV;
+    s.highlightEdge = highlightE;
+    s.visitedCount = treeCount;
+    for (int i = 0; i < treeCount && i < MAX_V; ++i) {
+        s.visitedVertices[i] = treeVerts[i];
+    }
+    s.mstEdgeCount = mstCount;
+    for (int i = 0; i < mstCount && i < MAX_V; ++i) {
+        s.mstEdges[i] = mstEdges[i];
+    }
+    s.queueSize = (candCount < MAX_V) ? candCount : MAX_V;
+    for (int i = 0; i < s.queueSize; ++i) {
+        s.queueContents[i] = candidates[i];
+    }
+}
+
+StateSnapshotList* GraphAlgorithms::runPrim(Graph* g, int startVertex) {
+    if (g == nullptr || startVertex < 0 || startVertex >= g->vertexCount()) {
+        return makeErrorList("Invalid graph or start vertex for Prim");
+    }
+    if (g->directed()) {
+        return makeErrorList("Prim requires an undirected graph");
+    }
+
+    int n = g->vertexCount();
+    bool inTree[MAX_V];
+    int treeVerts[MAX_V];
+    int treeCount = 0;
+    int mstEdges[MAX_V];
+    int mstCount = 0;
+    int candidates[MAX_V];
+
+    for (int i = 0; i < MAX_V; ++i) {
+        inTree[i] = false;
+        treeVerts[i] = -1;
+        mstEdges[i] = -1;
+    }
+
+    const int HEAP_CAP = MAX_E * 4 + MAX_V + 16;
+    PrimHeapNode heap[MAX_E * 4 + MAX_V + 16];
+    int heapSize = 0;
+
+    inTree[startVertex] = true;
+    treeVerts[treeCount++] = startVertex;
+
+    AdjNode* initNbr = g->getNeighbours(startVertex);
+    while (initNbr != nullptr) {
+        if (!inTree[initNbr->to]) {
+            primHeapPush(heap, heapSize, HEAP_CAP, initNbr->weight, initNbr->edgeId, startVertex, initNbr->to);
+        }
+        initNbr = initNbr->next;
+    }
+
+    StateSnapshotList* list = createSnapshotList(64);
+    StateSnapshot snap;
+    int candCount = collectPrimCandidates(g, inTree, candidates);
+    fillPrimSnapshot(snap, STEP_INIT, startVertex, -1, treeVerts, treeCount, mstEdges, mstCount, candidates, candCount);
+    pushSnapshot(list, snap);
+
+    while (heapSize > 0 && mstCount < n - 1) {
+        PrimHeapNode top = primHeapPop(heap, heapSize);
+        if (inTree[top.to]) {
+            continue;
+        }
+        inTree[top.to] = true;
+        treeVerts[treeCount++] = top.to;
+        mstEdges[mstCount++] = top.edgeId;
+
+        AdjNode* curr = g->getNeighbours(top.to);
+        while (curr != nullptr) {
+            if (!inTree[curr->to]) {
+                primHeapPush(heap, heapSize, HEAP_CAP, curr->weight, curr->edgeId, top.to, curr->to);
+            }
+            curr = curr->next;
+        }
+
+        candCount = collectPrimCandidates(g, inTree, candidates);
+        fillPrimSnapshot(snap, STEP_ACCEPT, top.to, top.edgeId, treeVerts, treeCount, mstEdges, mstCount, candidates, candCount);
+        pushSnapshot(list, snap);
+    }
+
+    bool disconnected = (n > 1 && mstCount < n - 1);
+    candCount = collectPrimCandidates(g, inTree, candidates);
+    fillPrimSnapshot(snap, STEP_DONE, -1, -1, treeVerts, treeCount, mstEdges, mstCount, candidates, candCount);
+    snap.hasError = disconnected;
+    if (disconnected) {
+        copyErrMsg(snap.errorMessage, "Graph is disconnected: minimum spanning forest produced");
+    }
+    pushSnapshot(list, snap);
+    return list;
+}

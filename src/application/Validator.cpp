@@ -434,3 +434,119 @@ ValidationResult Validator::validateBridgesArticulation(Graph* g,
     res.optimal = true;
     return res;
 }
+
+ValidationResult Validator::validateMaxFlow(Graph* g,
+                                            int source,
+                                            int sink,
+                                            const int flowMatrix[MAX_V][MAX_V],
+                                            int reportedFlow,
+                                            const ReferenceAnswer* ref) {
+    ValidationResult res;
+    res.valid = false;
+    res.optimal = false;
+    res.costRatio = 1.0f;
+
+    if (g == nullptr || flowMatrix == nullptr || ref == nullptr || !g->directed()) {
+        return res;
+    }
+    int n = g->vertexCount();
+    if (source < 0 || source >= n || sink < 0 || sink >= n || source == sink) {
+        return res;
+    }
+
+    int cap[MAX_V][MAX_V];
+    for (int i = 0; i < MAX_V; ++i) {
+        for (int j = 0; j < MAX_V; ++j) {
+            cap[i][j] = 0;
+        }
+    }
+    for (int e = 0; e < g->edgeCount(); ++e) {
+        const Edge* edge = g->getEdge(e);
+        if (edge != nullptr && edge->capacity > 0) {
+            cap[edge->from][edge->to] += edge->capacity;
+        }
+    }
+
+    for (int u = 0; u < n; ++u) {
+        for (int v = 0; v < n; ++v) {
+            if (flowMatrix[u][v] < 0 || flowMatrix[u][v] > cap[u][v]) {
+                return res;
+            }
+        }
+    }
+
+    for (int v = 0; v < n; ++v) {
+        if (v == source || v == sink) {
+            continue;
+        }
+        int inFlow = 0;
+        int outFlow = 0;
+        for (int u = 0; u < n; ++u) {
+            inFlow += flowMatrix[u][v];
+            outFlow += flowMatrix[v][u];
+        }
+        if (inFlow != outFlow) {
+            return res;
+        }
+    }
+
+    int sourceNet = 0;
+    int sinkNet = 0;
+    for (int v = 0; v < n; ++v) {
+        sourceNet += flowMatrix[source][v] - flowMatrix[v][source];
+        sinkNet += flowMatrix[v][sink] - flowMatrix[sink][v];
+    }
+    if (sourceNet != reportedFlow || sinkNet != reportedFlow) {
+        return res;
+    }
+
+    int residual[MAX_V][MAX_V];
+    for (int u = 0; u < n; ++u) {
+        for (int v = 0; v < n; ++v) {
+            residual[u][v] = cap[u][v] - flowMatrix[u][v] + flowMatrix[v][u];
+        }
+    }
+
+    bool reached[MAX_V];
+    for (int i = 0; i < n; ++i) {
+        reached[i] = false;
+    }
+    int queue[MAX_V];
+    int head = 0;
+    int tail = 0;
+    reached[source] = true;
+    queue[tail++] = source;
+    while (head < tail) {
+        int u = queue[head++];
+        for (int v = 0; v < n; ++v) {
+            if (!reached[v] && residual[u][v] > 0) {
+                reached[v] = true;
+                queue[tail++] = v;
+            }
+        }
+    }
+
+    if (reached[sink]) {
+        return res;
+    }
+
+    int minCutCap = 0;
+    for (int u = 0; u < n; ++u) {
+        if (!reached[u]) {
+            continue;
+        }
+        for (int v = 0; v < n; ++v) {
+            if (!reached[v] && cap[u][v] > 0) {
+                minCutCap += cap[u][v];
+            }
+        }
+    }
+
+    if (reportedFlow != minCutCap || reportedFlow != ref->flowValue) {
+        return res;
+    }
+
+    res.valid = true;
+    res.optimal = true;
+    return res;
+}

@@ -485,6 +485,45 @@ static MissionData* buildMission5_1() {
     return m;
 }
 
+static MissionData* buildMission5_2() {
+    const int V_COUNT = 6;
+    const int E_COUNT = 8;
+    const char* V_LABELS[V_COUNT] = {"Vault", "A", "B", "C", "D", "Airfield"};
+    const float V_X[V_COUNT] = {90.0f, 280.0f, 280.0f, 500.0f, 500.0f, 720.0f};
+    const float V_Y[V_COUNT] = {300.0f, 160.0f, 440.0f, 160.0f, 440.0f, 300.0f};
+    const int E_FROM[E_COUNT] = {0, 0, 1, 1, 2, 3, 3, 4};
+    const int E_TO[E_COUNT] = {1, 2, 2, 3, 4, 4, 5, 5};
+    const int E_CAP[E_COUNT] = {10, 8, 2, 7, 9, 3, 6, 10};
+
+    MissionData* m = new MissionData;
+    m->graph = new Graph(true);
+    for (int i = 0; i < V_COUNT; ++i) {
+        m->graph->addVertex(V_LABELS[i], V_X[i], V_Y[i]);
+    }
+    for (int i = 0; i < E_COUNT; ++i) {
+        m->graph->addEdge(E_FROM[i], E_TO[i], 1, E_CAP[i]);
+    }
+
+    copyStr(m->missionTitle, 64, "5.2 Escape Capacity");
+    copyStr(m->missionText, 512,
+            "Compute maximum escape flow from Vault to Airfield using Edmonds-Karp (BFS augmenting paths). "
+            "Observe flow/capacity and min-cut equality, then click Confirm Flow.");
+    m->algorithmType = ALGO_MAXFLOW;
+    m->startVertex = 0;
+    m->endVertex = 5;
+
+    m->referenceAnswer = new ReferenceAnswer;
+    initReferenceAnswer(m->referenceAnswer);
+    computeDegreesFromGraph(m->graph, m->referenceAnswer->degrees);
+    m->referenceAnswer->flowValue = 16;
+    m->referenceAnswer->totalCost = 16;
+    copyStr(m->referenceAnswer->explanation, 512,
+            "Edmonds-Karp (O(VE^2)) finds shortest augmenting paths via BFS over residual capacities "
+            "(including reverse edges). Max-flow = 16 equals the min-cut capacity across edges A->C(7) + B->D(9) = 16.");
+
+    return m;
+}
+
 static MissionData* buildPlaceholderMission(int act, int mission) {
     MissionData* m = new MissionData;
     m->graph = new Graph(false);
@@ -543,6 +582,9 @@ MissionData* LevelManager::loadMission(int act, int mission) {
     }
     if (act == 5 && mission == 1) {
         return buildMission5_1();
+    }
+    if (act == 5 && mission == 2) {
+        return buildMission5_2();
     }
     return buildPlaceholderMission(act, mission);
 }

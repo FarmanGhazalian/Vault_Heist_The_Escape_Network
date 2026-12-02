@@ -20,6 +20,7 @@ static void initSnapshot(StateSnapshot& s) {
     s.mstEdgeCount = 0;
     s.cycleFound = false;
     s.cycleEdge = -1;
+    s.totalFlow = 0;
     s.hasError = false;
     s.errorMessage[0] = '\0';
     for (int i = 0; i < MAX_V; ++i) {
@@ -1176,4 +1177,167 @@ StateSnapshotList* GraphAlgorithms::runBridgesArticulation(Graph* g) {
 
     emitTarjanSnapshot(st, STEP_DONE, -1, -1);
     return st.list;
+}
+
+static void fillFlowSnapshot(StateSnapshot& s,
+                             int stepType,
+                             int highlightV,
+                             const int* augPath,
+                             int augLen,
+                             const int flow[MAX_V][MAX_V],
+                             const int cutSide[MAX_V],
+                             int totalFlow,
+                             int n) {
+    initSnapshot(s);
+    s.stepType = stepType;
+    s.highlightVertex = highlightV;
+    s.totalFlow = totalFlow;
+    s.visitedCount = augLen;
+    for (int i = 0; i < augLen && i < MAX_V; ++i) {
+        s.visitedVertices[i] = augPath[i];
+    }
+    for (int i = 0; i < n; ++i) {
+        if (cutSide != nullptr) {
+            s.colour[i] = cutSide[i];
+        }
+        for (int j = 0; j < n; ++j) {
+            s.flowMatrix[i][j] = flow[i][j];
+        }
+    }
+}
+
+StateSnapshotList* GraphAlgorithms::runEdmondsKarp(Graph* g, int source, int sink) {
+    if (g == nullptr || g->vertexCount() <= 0 ||
+        source < 0 || source >= g->vertexCount() ||
+        sink < 0 || sink >= g->vertexCount() ||
+        source == sink) {
+        return makeErrorList("Invalid graph, source, or sink for Edmonds-Karp");
+    }
+    if (!g->directed()) {
+        return makeErrorList("Edmonds-Karp requires a directed capacity network");
+    }
+
+    int n = g->vertexCount();
+    int cap[MAX_V][MAX_V];
+    int residual[MAX_V][MAX_V];
+    int flow[MAX_V][MAX_V];
+    for (int i = 0; i < MAX_V; ++i) {
+        for (int j = 0; j < MAX_V; ++j) {
+            cap[i][j] = 0;
+            residual[i][j] = 0;
+            flow[i][j] = 0;
+        }
+    }
+
+    for (int e = 0; e < g->edgeCount(); ++e) {
+        const Edge* edge = g->getEdge(e);
+        if (edge != nullptr && edge->capacity > 0) {
+            cap[edge->from][edge->to] += edge->capacity;
+            residual[edge->from][edge->to] += edge->capacity;
+        }
+    }
+
+    StateSnapshotList* list = createSnapshotList(64);
+    StateSnapshot snap;
+    int emptyPath[MAX_V];
+    int cutSide[MAX_V];
+    for (int i = 0; i < MAX_V; ++i) {
+        emptyPath[i] = -1;
+        cutSide[i] = 0;
+    }
+
+    int totalFlow = 0;
+    fillFlowSnapshot(snap, STEP_INIT, source, emptyPath, 0, flow, cutSide, totalFlow, n);
+    pushSnapshot(list, snap);
+
+    int parent[MAX_V];
+    int queue[MAX_V];
+
+    while (true) {
+        for (int i = 0; i < n; ++i) {
+            parent[i] = -1;
+        }
+        int head = 0;
+        int tail = 0;
+        parent[source] = source;
+        queue[tail++] = source;
+
+        while (head < tail && parent[sink] == -1) {
+            int u = queue[head++];
+            for (int v = 0; v < n; ++v) {
+                if (parent[v] == -1 && residual[u][v] > 0) {
+                    parent[v] = u;
+                    queue[tail++] = v;
+                    if (v == sink) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (parent[sink] == -1) {
+            break;
+        }
+
+        int bottleneck = INF_DIST;
+        int revPath[MAX_V];
+        int pathLen = 0;
+        int curr = sink;
+        while (curr != source && pathLen < MAX_V) {
+            int p = parent[curr];
+            if (residual[p][curr] < bottleneck) {
+                bottleneck = residual[p][curr];
+            }
+            revPath[pathLen++] = curr;
+            curr = p;
+        }
+        revPath[pathLen++] = source;
+
+        int augPath[MAX_V];
+        for (int i = 0; i < pathLen; ++i) {
+            augPath[i] = revPath[pathLen - 1 - i];
+        }
+
+        curr = sink;
+        while (curr != source) {
+            int p = parent[curr];
+            residual[p][curr] -= bottleneck;
+            residual[curr][p] += bottleneck;
+            if (cap[p][curr] > 0) {
+                flow[p][curr] += bottleneck;
+            } else {
+                flow[curr][p] -= bottleneck;
+            }
+            curr = p;
+        }
+        totalFlow += bottleneck;
+
+        fillFlowSnapshot(snap, STEP_ACCEPT, sink, augPath, pathLen, flow, cutSide, totalFlow, n);
+        pushSnapshot(list, snap);
+    }
+
+    bool reached[MAX_V];
+    for (int i = 0; i < n; ++i) {
+        reached[i] = false;
+        cutSide[i] = 0;
+    }
+    int head = 0;
+    int tail = 0;
+    reached[source] = true;
+    cutSide[source] = 1;
+    queue[tail++] = source;
+    while (head < tail) {
+        int u = queue[head++];
+        for (int v = 0; v < n; ++v) {
+            if (!reached[v] && residual[u][v] > 0) {
+                reached[v] = true;
+                cutSide[v] = 1;
+                queue[tail++] = v;
+            }
+        }
+    }
+
+    fillFlowSnapshot(snap, STEP_DONE, -1, emptyPath, 0, flow, cutSide, totalFlow, n);
+    pushSnapshot(list, snap);
+    return list;
 }

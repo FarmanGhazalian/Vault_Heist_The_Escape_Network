@@ -49,6 +49,12 @@ public:
                                                           const bool* isBridge,
                                                           const bool* isArticulation,
                                                           const ReferenceAnswer* ref);
+    static ValidationResult validateMaxFlow(Graph* g,
+                                            int source,
+                                            int sink,
+                                            const int flowMatrix[MAX_V][MAX_V],
+                                            int reportedFlow,
+                                            const ReferenceAnswer* ref);
 };
 
 #endif

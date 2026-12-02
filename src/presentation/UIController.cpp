@@ -86,6 +86,11 @@ void UIController::prepareTraversalSnapshots() {
         scoreManager->startNonRouteMission();
         StateSnapshotList* list = GraphAlgorithms::runBridgesArticulation(currentMission->graph);
         animController->setSnapshotList(list);
+    } else if (currentMission->algorithmType == ALGO_MAXFLOW) {
+        scoreManager->startNonRouteMission();
+        StateSnapshotList* list = GraphAlgorithms::runEdmondsKarp(
+            currentMission->graph, currentMission->startVertex, currentMission->endVertex);
+        animController->setSnapshotList(list);
     } else {
         scoreManager->startNonRouteMission();
         animController->setSnapshotList(nullptr);
@@ -466,6 +471,22 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                     } else if (e == snap->highlightEdge) {
                         es = VS_CURRENT;
                     }
+                } else if (currentMission->algorithmType == ALGO_MAXFLOW) {
+                    bool onAug = false;
+                    for (int k = 0; k < snap->visitedCount - 1; ++k) {
+                        if (snap->visitedVertices[k] == edge->from && snap->visitedVertices[k + 1] == edge->to) {
+                            onAug = true;
+                            break;
+                        }
+                    }
+                    int fVal = snap->flowMatrix[edge->from][edge->to];
+                    if (onAug) {
+                        es = VS_CURRENT;
+                    } else if (edge->capacity > 0 && fVal == edge->capacity) {
+                        es = VS_ACCEPTED;
+                    } else if (fVal > 0) {
+                        es = VS_VISITED;
+                    }
                 }
             }
             char wBuf[16];
@@ -475,6 +496,9 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                 currentMission->algorithmType == ALGO_KRUSKAL ||
                 currentMission->algorithmType == ALGO_PRIM) {
                 std::snprintf(wBuf, sizeof(wBuf), "%d", edge->weight);
+            } else if (currentMission->algorithmType == ALGO_MAXFLOW) {
+                int fVal = (snap != nullptr) ? snap->flowMatrix[edge->from][edge->to] : 0;
+                std::snprintf(wBuf, sizeof(wBuf), "%d/%d", fVal, edge->capacity);
             }
             renderer->drawEdge(vf->x, vf->y, vt->x, vt->y, es, wBuf, edge->directed);
         }
@@ -511,6 +535,17 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
                 }
                 if (v == snap->highlightVertex) {
                     vs = VS_CURRENT;
+                }
+            } else if (snap != nullptr && currentMission->algorithmType == ALGO_MAXFLOW) {
+                if (snap->stepType == STEP_DONE) {
+                    vs = (snap->colour[v] == 1) ? VS_FRONTIER : VS_VISITED;
+                } else {
+                    for (int i = 0; i < snap->visitedCount; ++i) {
+                        if (snap->visitedVertices[i] == v) {
+                            vs = VS_CURRENT;
+                            break;
+                        }
+                    }
                 }
             } else if (snap != nullptr) {
                 for (int i = 0; i < snap->visitedCount; ++i) {
@@ -1225,6 +1260,67 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
             renderer->drawButton("Confirm Weak", 630.0f, 662.0f, 170.0f, 42.0f,
                                  hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
         }
+    } else if (currentMission->algorithmType == ALGO_MAXFLOW) {
+        if (animController->isFinished()) {
+            renderer->drawText("Max flow reached! Blue = S-cut, Teal = T-cut. Click 'Confirm Flow'.",
+                               36.0f, 524.0f, 16, sf::Color(34, 139, 34));
+        } else {
+            renderer->drawText("Use Step or Run to find BFS augmenting paths in the residual network.",
+                               36.0f, 524.0f, 16, sf::Color(160, 172, 188));
+        }
+
+        char lineBuf[14][80];
+        const char* linePtrs[14];
+        int lineCount = 0;
+
+        if (snap != nullptr) {
+            std::snprintf(lineBuf[lineCount], 80, "Step %d / %d   Total Flow: %d",
+                          animController->getCurrentIndex() + 1, animController->getTotalCount(),
+                          snap->totalFlow);
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            int ap = std::snprintf(lineBuf[lineCount], 80, "Aug Path:");
+            for (int i = 0; i < snap->visitedCount && ap < 70; ++i) {
+                ap += std::snprintf(lineBuf[lineCount] + ap, 80 - ap, "%s%s",
+                                    (i > 0) ? "->" : " ",
+                                    g->getVertex(snap->visitedVertices[i])->label);
+            }
+            if (snap->visitedCount == 0) {
+                std::snprintf(lineBuf[lineCount] + ap, 80 - ap, " [none]");
+            }
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            std::snprintf(lineBuf[lineCount], 80, "Edge          Flow/Cap   Residual");
+            linePtrs[lineCount] = lineBuf[lineCount];
+            ++lineCount;
+
+            for (int e = 0; e < g->edgeCount() && lineCount < 13; ++e) {
+                const Edge* ed = g->getEdge(e);
+                if (ed == nullptr) {
+                    continue;
+                }
+                int fVal = snap->flowMatrix[ed->from][ed->to];
+                int resCap = ed->capacity - fVal;
+                char edgeName[24];
+                std::snprintf(edgeName, sizeof(edgeName), "%s->%s",
+                              g->getVertex(ed->from)->label, g->getVertex(ed->to)->label);
+                std::snprintf(lineBuf[lineCount], 80, "%-12s  %2d / %-2d    fwd=%d rev=%d",
+                              edgeName, fVal, ed->capacity, resCap, fVal);
+                linePtrs[lineCount] = lineBuf[lineCount];
+                ++lineCount;
+            }
+        }
+
+        statePanel->draw(renderer, 820.0f, 80.0f, 440.0f, 480.0f, "Edmonds-Karp Flow State", linePtrs, lineCount);
+
+        renderer->drawButton("Step", 20.0f, 662.0f, 140.0f, 42.0f, hitTest(20.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        renderer->drawButton("Run", 174.0f, 662.0f, 140.0f, 42.0f, hitTest(174.0f, 662.0f, 140.0f, 42.0f, mousePos));
+        if (animController->isFinished()) {
+            renderer->drawButton("Confirm Flow", 630.0f, 662.0f, 170.0f, 42.0f,
+                                 hitTest(630.0f, 662.0f, 170.0f, 42.0f, mousePos));
+        }
     }
 
     renderer->drawPanel(20.0f, 570.0f, 780.0f, 80.0f, "");
@@ -1522,6 +1618,28 @@ void UIController::handleLevelClick(sf::Vector2f pos) {
             }
             return;
         }
+    } else if (currentMission->algorithmType == ALGO_MAXFLOW) {
+        if (hitTest(20.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            animController->stepForward();
+            return;
+        }
+        if (hitTest(174.0f, 662.0f, 140.0f, 42.0f, pos)) {
+            animController->startRun();
+            return;
+        }
+        if (animController->isFinished() && hitTest(630.0f, 662.0f, 170.0f, 42.0f, pos)) {
+            const StateSnapshot* snap = animController->currentSnapshot();
+            if (snap != nullptr) {
+                ValidationResult vr = Validator::validateMaxFlow(
+                    currentMission->graph, currentMission->startVertex, currentMission->endVertex,
+                    snap->flowMatrix, snap->totalFlow, currentMission->referenceAnswer);
+                lastValid = vr.valid;
+                lastStars = scoreManager->computeStars(vr.valid, scoreManager->getMistakes());
+                scoreManager->setStars(currentAct, currentMissionNum, lastStars);
+                currentScreen = SCREEN_RESULT;
+            }
+            return;
+        }
     }
 
     if (hitTest(20.0f, 80.0f, 780.0f, 480.0f, pos)) {
@@ -1745,6 +1863,9 @@ void UIController::drawResult(sf::Vector2f mousePos) {
                            206.0f, 264.0f, 19, sf::Color(235, 240, 248));
     } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_BRIDGES) {
         renderer->drawText("Bridges: C-D, D-E, F-H   |   Articulation Points: C, D, E, F",
+                           206.0f, 264.0f, 19, sf::Color(235, 240, 248));
+    } else if (currentMission != nullptr && currentMission->algorithmType == ALGO_MAXFLOW) {
+        renderer->drawText("Max Flow: 16   |   Min Cut: A->C(7) + B->D(9) = 16",
                            206.0f, 264.0f, 19, sf::Color(235, 240, 248));
     } else {
         renderer->drawText("Reference Answers:  Q1 = 3 (deg B)   |   Q2 = E (neighbour of F)   |   Q3 = 7 (edges)",

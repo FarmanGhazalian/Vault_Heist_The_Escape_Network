@@ -38,7 +38,8 @@ ValidationResult Validator::validateTraversal(const Graph* g,
     }
 
     int n = g->vertexCount();
-    if (startVertex < 0 || startVertex >= n || visitCount <= 0 || visitOrder[0] != startVertex) {
+    if (n <= 0 || n > MAX_V || startVertex < 0 || startVertex >= n ||
+        visitCount <= 0 || visitCount > MAX_V || visitOrder[0] != startVertex) {
         return res;
     }
 
@@ -117,7 +118,7 @@ ValidationResult Validator::validateShortestPath(const int* path,
     res.optimal = false;
     res.costRatio = 1.0f;
 
-    if (path == nullptr || g == nullptr || ref == nullptr || pathLen < 1) {
+    if (path == nullptr || g == nullptr || ref == nullptr || pathLen < 1 || pathLen > MAX_V) {
         return res;
     }
     if (path[0] != source || path[pathLen - 1] != target) {

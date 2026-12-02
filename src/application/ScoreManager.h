@@ -12,6 +12,8 @@ public:
     int getStars(int act, int mission) const;
     bool isUnlocked(int act, int mission) const;
     void setStars(int act, int mission, int starCount);
+    int getTotalStars() const;
+    int getCompletedCount() const;
     void resetCampaign();
 
     void startRouteMission(int refCost);

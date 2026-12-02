@@ -52,6 +52,30 @@ void ScoreManager::setStars(int act, int mission, int starCount) {
     }
 }
 
+int ScoreManager::getTotalStars() const {
+    int total = 0;
+    for (int a = 1; a <= 5; ++a) {
+        for (int m = 1; m <= 2; ++m) {
+            if (stars[a][m] > 0) {
+                total += stars[a][m];
+            }
+        }
+    }
+    return total;
+}
+
+int ScoreManager::getCompletedCount() const {
+    int count = 0;
+    for (int a = 1; a <= 5; ++a) {
+        for (int m = 1; m <= 2; ++m) {
+            if (stars[a][m] >= 1) {
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
 void ScoreManager::startRouteMission(int refCost) {
     isRouteMission = true;
     heat = 0;

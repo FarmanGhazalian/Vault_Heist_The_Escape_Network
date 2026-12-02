@@ -5,7 +5,7 @@ AnimController::AnimController()
       currentIndex(0),
       mode(MODE_STEP),
       runTimer(0.0f),
-      stepDelay(0.45f) {
+      stepDelay(0.5f) {
 }
 
 AnimController::~AnimController() {

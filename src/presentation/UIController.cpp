@@ -258,7 +258,11 @@ void UIController::handleInstructionsClick(sf::Vector2f pos) {
 
 void UIController::drawCampaign(sf::Vector2f mousePos) {
     renderer->drawButton("Back", 40.0f, 26.0f, 130.0f, 44.0f, hitTest(40.0f, 26.0f, 130.0f, 44.0f, mousePos));
-    renderer->drawText("CAMPAIGN MAP", 510.0f, 26.0f, 36, sf::Color(218, 165, 32));
+    renderer->drawText("CAMPAIGN MAP", 470.0f, 26.0f, 36, sf::Color(218, 165, 32));
+    char progBuf[64];
+    std::snprintf(progBuf, sizeof(progBuf), "Stars: %d / 30   |   Cleared: %d / 10",
+                  scoreManager->getTotalStars(), scoreManager->getCompletedCount());
+    renderer->drawText(progBuf, 845.0f, 36.0f, 20, sf::Color(200, 214, 232));
 
     const char* actNames[5] = {
         "Act 1: Mapping",
@@ -1876,11 +1880,37 @@ void UIController::drawResult(sf::Vector2f mousePos) {
         drawWrappedText(currentMission->referenceAnswer->explanation, 206.0f, 324.0f, 76, 20, sf::Color(200, 214, 232));
     }
 
-    renderer->drawButton("Back to Campaign", 340.0f, 590.0f, 260.0f, 54.0f, hitTest(340.0f, 590.0f, 260.0f, 54.0f, mousePos));
-    renderer->drawButton("Retry", 680.0f, 590.0f, 260.0f, 54.0f, hitTest(680.0f, 590.0f, 260.0f, 54.0f, mousePos));
+    bool hasNext = lastValid && !(currentAct == 5 && currentMissionNum == 2);
+    if (hasNext) {
+        renderer->drawButton("Back to Campaign", 210.0f, 590.0f, 250.0f, 54.0f, hitTest(210.0f, 590.0f, 250.0f, 54.0f, mousePos));
+        renderer->drawButton("Retry", 515.0f, 590.0f, 250.0f, 54.0f, hitTest(515.0f, 590.0f, 250.0f, 54.0f, mousePos));
+        renderer->drawButton("Next Mission", 820.0f, 590.0f, 250.0f, 54.0f, hitTest(820.0f, 590.0f, 250.0f, 54.0f, mousePos));
+    } else {
+        renderer->drawButton("Back to Campaign", 340.0f, 590.0f, 260.0f, 54.0f, hitTest(340.0f, 590.0f, 260.0f, 54.0f, mousePos));
+        renderer->drawButton("Retry", 680.0f, 590.0f, 260.0f, 54.0f, hitTest(680.0f, 590.0f, 260.0f, 54.0f, mousePos));
+    }
 }
 
 void UIController::handleResultClick(sf::Vector2f pos) {
+    bool hasNext = lastValid && !(currentAct == 5 && currentMissionNum == 2);
+    if (hasNext) {
+        if (hitTest(210.0f, 590.0f, 250.0f, 54.0f, pos)) {
+            animController->setSnapshotList(nullptr);
+            LevelManager::freeMission(currentMission);
+            currentMission = nullptr;
+            scoreManager->startNonRouteMission();
+            currentScreen = SCREEN_CAMPAIGN;
+        } else if (hitTest(515.0f, 590.0f, 250.0f, 54.0f, pos)) {
+            resetLevelState();
+            currentScreen = SCREEN_LEVEL;
+        } else if (hitTest(820.0f, 590.0f, 250.0f, 54.0f, pos)) {
+            int nextAct = (currentMissionNum == 1) ? currentAct : (currentAct + 1);
+            int nextMis = (currentMissionNum == 1) ? 2 : 1;
+            openMission(nextAct, nextMis);
+        }
+        return;
+    }
+
     if (hitTest(340.0f, 590.0f, 260.0f, 54.0f, pos)) {
         animController->setSnapshotList(nullptr);
         LevelManager::freeMission(currentMission);

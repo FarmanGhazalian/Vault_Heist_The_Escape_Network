@@ -332,6 +332,7 @@ void UIController::drawLevel(sf::Vector2f mousePos) {
     }
 
     renderer->drawPanel(20.0f, 80.0f, 780.0f, 480.0f, "City Network");
+    renderer->drawLegend(260.0f, 92.0f);
 
     Graph* g = currentMission->graph;
     const StateSnapshot* snap = animController->currentSnapshot();

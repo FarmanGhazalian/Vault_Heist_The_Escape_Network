@@ -176,23 +176,47 @@ void Renderer::drawPanel(float x, float y, float w, float h, const char* title) 
 
 void Renderer::drawVertex(float x, float y, float radius, const char* label, int visualState) {
     sf::Color fill = colorForState(visualState);
+    if (visualState == VS_CURRENT) {
+        sf::CircleShape halo(radius + 6.0f);
+        halo.setOrigin({radius + 6.0f, radius + 6.0f});
+        halo.setPosition({x, y});
+        halo.setFillColor(sf::Color::Transparent);
+        halo.setOutlineThickness(2.0f);
+        halo.setOutlineColor(sf::Color(218, 165, 32));
+        window.draw(halo);
+    } else if (visualState == VS_FRONTIER) {
+        for (int i = 0; i < 12; ++i) {
+            float ang = static_cast<float>(i) * (6.283185f / 12.0f);
+            float dx = std::cos(ang) * (radius + 4.0f);
+            float dy = std::sin(ang) * (radius + 4.0f);
+            sf::CircleShape dot(2.2f);
+            dot.setOrigin({2.2f, 2.2f});
+            dot.setPosition({x + dx, y + dy});
+            dot.setFillColor(sf::Color(150, 210, 255));
+            window.draw(dot);
+        }
+    }
+
     sf::CircleShape circle(radius);
     circle.setOrigin({radius, radius});
     circle.setPosition({x, y});
     circle.setFillColor(fill);
 
     if (visualState == VS_CURRENT) {
-        circle.setOutlineThickness(4.5f);
+        circle.setOutlineThickness(5.0f);
         circle.setOutlineColor(sf::Color(255, 235, 150));
     } else if (visualState == VS_FRONTIER) {
-        circle.setOutlineThickness(3.5f);
+        circle.setOutlineThickness(2.5f);
         circle.setOutlineColor(sf::Color(150, 210, 255));
     } else if (visualState == VS_ACCEPTED) {
-        circle.setOutlineThickness(3.5f);
+        circle.setOutlineThickness(4.0f);
         circle.setOutlineColor(sf::Color(140, 240, 140));
     } else if (visualState == VS_REJECTED) {
-        circle.setOutlineThickness(3.5f);
+        circle.setOutlineThickness(4.0f);
         circle.setOutlineColor(sf::Color(255, 130, 150));
+    } else if (visualState == VS_VISITED) {
+        circle.setOutlineThickness(2.5f);
+        circle.setOutlineColor(sf::Color(175, 225, 225));
     } else {
         circle.setOutlineThickness(2.0f);
         circle.setOutlineColor(sf::Color(220, 225, 235));
@@ -204,7 +228,7 @@ void Renderer::drawVertex(float x, float y, float radius, const char* label, int
     }
 
     if (label != nullptr) {
-        sf::Text text(font, label, 20u);
+        sf::Text text(font, label, 18u);
         text.setFillColor(sf::Color(255, 255, 255));
         sf::FloatRect b = text.getLocalBounds();
         text.setPosition({x - b.size.x * 0.5f - b.position.x, y - b.size.y * 0.5f - b.position.y});
@@ -212,17 +236,21 @@ void Renderer::drawVertex(float x, float y, float radius, const char* label, int
     }
 
     const char* badge = nullptr;
-    if (visualState == VS_VISITED) {
+    if (visualState == VS_FRONTIER) {
+        badge = "?";
+    } else if (visualState == VS_VISITED) {
         badge = "v";
     } else if (visualState == VS_ACCEPTED) {
         badge = "OK";
     } else if (visualState == VS_REJECTED) {
         badge = "X";
+    } else if (visualState == VS_CURRENT) {
+        badge = "*";
     }
     if (badge != nullptr) {
         sf::Text bt(font, badge, 14u);
         bt.setFillColor(sf::Color(255, 255, 255));
-        bt.setPosition({x + radius + 4.0f, y - radius});
+        bt.setPosition({x + radius + 5.0f, y - radius - 2.0f});
         window.draw(bt);
     }
 }
@@ -238,9 +266,16 @@ void Renderer::drawEdge(float x1, float y1, float x2, float y2, int visualState,
     float ux = dx / len;
     float uy = dy / len;
     sf::Color col = colorForState(visualState);
-    float thickness = (visualState == VS_ACCEPTED || visualState == VS_CURRENT) ? 5.0f : 3.0f;
+    float thickness = 3.0f;
+    if (visualState == VS_ACCEPTED) {
+        thickness = 5.5f;
+    } else if (visualState == VS_CURRENT) {
+        thickness = 5.0f;
+    } else if (visualState == VS_VISITED) {
+        thickness = 3.5f;
+    }
 
-    if (visualState == VS_FRONTIER) {
+    if (visualState == VS_FRONTIER || visualState == VS_REJECTED) {
         float dashLen = 10.0f;
         float gapLen = 8.0f;
         float pos = 0.0f;
@@ -301,6 +336,32 @@ void Renderer::drawEdge(float x1, float y1, float x2, float y2, int visualState,
         tag.setFillColor(sf::Color(255, 130, 150));
         tag.setPosition({mx - 6.0f, my + 2.0f});
         window.draw(tag);
+    } else if (visualState == VS_CURRENT) {
+        sf::Text tag(font, "*", 14u);
+        tag.setFillColor(sf::Color(255, 235, 150));
+        tag.setPosition({mx - 6.0f, my + 2.0f});
+        window.draw(tag);
+    }
+}
+
+void Renderer::drawLegend(float x, float y) {
+    const int states[6] = {VS_UNVISITED, VS_CURRENT, VS_FRONTIER, VS_VISITED, VS_ACCEPTED, VS_REJECTED};
+    const char* labels[6] = {"Idle", "Curr *", "Open ?", "Done v", "OK", "Rej X"};
+    float curX = x;
+    for (int i = 0; i < 6; ++i) {
+        sf::CircleShape dot(6.0f);
+        dot.setPosition({curX, y + 3.0f});
+        dot.setFillColor(colorForState(states[i]));
+        dot.setOutlineThickness(1.5f);
+        dot.setOutlineColor(sf::Color(230, 235, 245));
+        window.draw(dot);
+        if (fontLoaded) {
+            sf::Text t(font, labels[i], 13u);
+            t.setFillColor(sf::Color(200, 212, 228));
+            t.setPosition({curX + 16.0f, y});
+            window.draw(t);
+        }
+        curX += 84.0f;
     }
 }
 

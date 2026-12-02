@@ -14,6 +14,8 @@ public:
     void setStars(int act, int mission, int starCount);
     int getTotalStars() const;
     int getCompletedCount() const;
+    void toggleUnlockAll();
+    bool isAllUnlocked() const;
     void resetCampaign();
 
     void startRouteMission(int refCost);
@@ -39,6 +41,7 @@ private:
     int heatCapacity;
     bool isRouteMission;
     bool assisted;
+    bool allUnlockedMode;
 };
 
 #endif

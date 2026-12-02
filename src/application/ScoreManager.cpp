@@ -1,7 +1,7 @@
 #include "ScoreManager.h"
 
 ScoreManager::ScoreManager()
-    : mistakes(0), heat(0), heatCapacity(0), isRouteMission(false), assisted(false) {
+    : mistakes(0), heat(0), heatCapacity(0), isRouteMission(false), assisted(false), allUnlockedMode(false) {
     resetCampaign();
 }
 
@@ -17,6 +17,7 @@ void ScoreManager::resetCampaign() {
     heatCapacity = 0;
     isRouteMission = false;
     assisted = false;
+    allUnlockedMode = false;
 }
 
 int ScoreManager::getStars(int act, int mission) const {
@@ -74,6 +75,43 @@ int ScoreManager::getCompletedCount() const {
         }
     }
     return count;
+}
+
+void ScoreManager::toggleUnlockAll() {
+    if (!allUnlockedMode) {
+        allUnlockedMode = true;
+        for (int a = 1; a <= 5; ++a) {
+            for (int m = 1; m <= 2; ++m) {
+                if (stars[a][m] == STARS_LOCKED) {
+                    stars[a][m] = STARS_UNLOCKED;
+                }
+            }
+        }
+    } else {
+        allUnlockedMode = false;
+        for (int a = 1; a <= 5; ++a) {
+            for (int m = 1; m <= 2; ++m) {
+                if (a == 1 && m == 1) {
+                    continue;
+                }
+                if (stars[a][m] == STARS_UNLOCKED) {
+                    bool prevCleared = false;
+                    if (m == 2) {
+                        prevCleared = (stars[a][1] >= 1);
+                    } else if (a > 1) {
+                        prevCleared = (stars[a - 1][2] >= 1);
+                    }
+                    if (!prevCleared) {
+                        stars[a][m] = STARS_LOCKED;
+                    }
+                }
+            }
+        }
+    }
+}
+
+bool ScoreManager::isAllUnlocked() const {
+    return allUnlockedMode;
 }
 
 void ScoreManager::startRouteMission(int refCost) {

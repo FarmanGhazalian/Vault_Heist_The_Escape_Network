@@ -175,6 +175,12 @@ void UIController::run() {
         while (const std::optional event = window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) {
                 renderer->close();
+            } else if (const auto* keyPressed = event->getIf<sf::Event::KeyPressed>()) {
+                if (keyPressed->code == sf::Keyboard::Key::U &&
+                    keyPressed->control &&
+                    keyPressed->shift) {
+                    scoreManager->toggleUnlockAll();
+                }
             } else if (const auto* mouseBtn = event->getIf<sf::Event::MouseButtonPressed>()) {
                 if (mouseBtn->button == sf::Mouse::Button::Left) {
                     sf::Vector2f clickPos = window.mapPixelToCoords(mouseBtn->position);
@@ -263,6 +269,11 @@ void UIController::drawCampaign(sf::Vector2f mousePos) {
     std::snprintf(progBuf, sizeof(progBuf), "Stars: %d / 30   |   Cleared: %d / 10",
                   scoreManager->getTotalStars(), scoreManager->getCompletedCount());
     renderer->drawText(progBuf, 845.0f, 36.0f, 20, sf::Color(200, 214, 232));
+    renderer->drawText(scoreManager->isAllUnlocked()
+                           ? "Ctrl+Shift+U: Lock Unearned Levels"
+                           : "Ctrl+Shift+U: Unlock All Levels",
+                       845.0f, 64.0f, 15,
+                       scoreManager->isAllUnlocked() ? sf::Color(218, 165, 32) : sf::Color(145, 160, 180));
 
     const char* actNames[5] = {
         "Act 1: Mapping",

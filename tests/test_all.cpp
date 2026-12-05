@@ -1203,7 +1203,15 @@ static void testCampaign() {
           "Full campaign cleared: 30/30 stars, 10/10 missions");
 }
 
-int main() {
+static int checkResetCounters() {
+    g_totalChecks = 0;
+    g_passedChecks = 0;
+    g_failedChecks = 0;
+    return 0;
+}
+
+int runAllHeadlessTests() {
+    checkResetCounters();
     testGraph();
     testBfsDfs();
     testDijkstra();
@@ -1223,3 +1231,9 @@ int main() {
 
     return (g_failedChecks == 0) ? 0 : 1;
 }
+
+#ifndef BUILD_WITH_GAME
+int main() {
+    return runAllHeadlessTests();
+}
+#endif

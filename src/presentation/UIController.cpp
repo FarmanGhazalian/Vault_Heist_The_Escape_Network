@@ -66,7 +66,9 @@ UIController::UIController(Renderer* renderer, ScoreManager* scoreManager)
       validSound(nullptr),
       wrongSound(nullptr),
       winSound(nullptr),
-      audioReady(false) {
+      audioReady(false),
+      menuTestPassed(false) {
+    menuTestSummary[0] = '\0';
     for (int i = 0; i < 3; ++i) {
         playerAnswers[i] = -1;
     }
@@ -1058,21 +1060,41 @@ void UIController::run() {
     }
 }
 
-void UIController::drawMenu(sf::Vector2f mousePos) {
-    renderer->drawText("VAULT HEIST", 470.0f, 110.0f, 52, sf::Color(218, 165, 32));
-    renderer->drawText("The Escape Network", 495.0f, 178.0f, 28, sf::Color(180, 195, 215));
+extern int runAllHeadlessTests();
 
-    renderer->drawButton("Start Campaign", 490.0f, 290.0f, 300.0f, 58.0f, hitTest(490.0f, 290.0f, 300.0f, 58.0f, mousePos));
-    renderer->drawButton("Instructions", 490.0f, 375.0f, 300.0f, 58.0f, hitTest(490.0f, 375.0f, 300.0f, 58.0f, mousePos));
-    renderer->drawButton("Exit", 490.0f, 460.0f, 300.0f, 58.0f, hitTest(490.0f, 460.0f, 300.0f, 58.0f, mousePos));
+void UIController::drawMenu(sf::Vector2f mousePos) {
+    renderer->drawText("VAULT HEIST", 470.0f, 100.0f, 52, sf::Color(218, 165, 32));
+    renderer->drawText("The Escape Network", 495.0f, 168.0f, 28, sf::Color(180, 195, 215));
+
+    renderer->drawButton("Start Campaign", 490.0f, 265.0f, 300.0f, 54.0f, hitTest(490.0f, 265.0f, 300.0f, 54.0f, mousePos));
+    renderer->drawButton("Instructions", 490.0f, 335.0f, 300.0f, 54.0f, hitTest(490.0f, 335.0f, 300.0f, 54.0f, mousePos));
+    renderer->drawButton("Run Test Cases", 490.0f, 405.0f, 300.0f, 54.0f, hitTest(490.0f, 405.0f, 300.0f, 54.0f, mousePos));
+    renderer->drawButton("Exit", 490.0f, 475.0f, 300.0f, 54.0f, hitTest(490.0f, 475.0f, 300.0f, 54.0f, mousePos));
+
+    if (menuTestSummary[0] != '\0') {
+        renderer->drawText(menuTestSummary, 395.0f, 558.0f, 18,
+                           menuTestPassed ? sf::Color(34, 185, 90) : sf::Color(220, 40, 60));
+    }
 }
 
 void UIController::handleMenuClick(sf::Vector2f pos) {
-    if (hitTest(490.0f, 290.0f, 300.0f, 58.0f, pos)) {
+    if (hitTest(490.0f, 265.0f, 300.0f, 54.0f, pos)) {
         currentScreen = SCREEN_CAMPAIGN;
-    } else if (hitTest(490.0f, 375.0f, 300.0f, 58.0f, pos)) {
+    } else if (hitTest(490.0f, 335.0f, 300.0f, 54.0f, pos)) {
         currentScreen = SCREEN_INSTRUCTIONS;
-    } else if (hitTest(490.0f, 460.0f, 300.0f, 58.0f, pos)) {
+    } else if (hitTest(490.0f, 405.0f, 300.0f, 54.0f, pos)) {
+        int res = runAllHeadlessTests();
+        menuTestPassed = (res == 0);
+        if (menuTestPassed) {
+            std::snprintf(menuTestSummary, sizeof(menuTestSummary),
+                          "All 113 test checks PASSED! (Check CLI console for details)");
+            playWinSound();
+        } else {
+            std::snprintf(menuTestSummary, sizeof(menuTestSummary),
+                          "Some test checks FAILED! (Check CLI console for details)");
+            playWrongSound();
+        }
+    } else if (hitTest(490.0f, 475.0f, 300.0f, 54.0f, pos)) {
         renderer->close();
     }
 }

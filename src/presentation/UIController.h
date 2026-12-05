@@ -114,6 +114,8 @@ private:
     sf::Sound* wrongSound;
     sf::Sound* winSound;
     bool audioReady;
+    char menuTestSummary[96];
+    bool menuTestPassed;
 
     void initAudio();
     void playValidSound();

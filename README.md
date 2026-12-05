@@ -20,13 +20,12 @@ A heist-themed educational game where *you* execute BFS, Dijkstra, Kruskal, max-
 
 1. [About the Project](#-about-the-project)
 2. [Team and Course](#-team-and-course)
-3. [Screenshots](#-screenshots)
-4. [Setup Instructions (Visual Studio)](#-setup-instructions-visual-studio)
-5. [Run Instructions](#-run-instructions)
-6. [Controls](#-controls)
-7. [Architecture](#-architecture)
-8. [Project Structure](#-project-structure)
-9. [Limitations](#-limitations)
+3. [Setup Instructions (Visual Studio)](#-setup-instructions-visual-studio)
+4. [Run Instructions](#-run-instructions)
+5. [Controls](#-controls)
+6. [Architecture](#-architecture)
+7. [Project Structure](#-project-structure)
+8. [Limitations](#-limitations)
 
 ---
 
@@ -70,22 +69,6 @@ The campaign has **5 Acts and 10 Missions**, each tied to one concept:
 
 ---
 
-## 🖼️ Screenshots
-
-<!-- UPDATE: take screenshots of the running game, save them in a docs/screenshots/ folder, and replace the lines below. -->
-
-| Main Menu | Campaign Map |
-|---|---|
-| *(add `docs/screenshots/menu.png`)* | *(add `docs/screenshots/campaign.png`)* |
-
-| Level Screen (with State Panel) | Result Screen |
-|---|---|
-| *(add `docs/screenshots/level.png`)* | *(add `docs/screenshots/result.png`)* |
-
-Example markdown once the images exist: `![Main Menu](docs/screenshots/menu.png)`
-
----
-
 ## 🛠️ Setup Instructions (Visual Studio)
 
 ### Requirements
@@ -116,12 +99,16 @@ Example markdown once the images exist: `![Main Menu](docs/screenshots/menu.png)
 
 ## ▶️ Run Instructions
 
-1. Select **Release** (or Debug) and your platform (**x64**).
-2. Press **Ctrl + Shift + B** to build.
-3. Press **F5** (debug) or **Ctrl + F5** (run without debugging) to start the game.
-4. From the Main Menu choose **Start Campaign** and pick the first unlocked mission.
+1. Open the solution file (`.sln`) in Visual Studio 2022.
+   <!-- UPDATE: write the exact .sln file name here -->
+2. Set the configuration to **Release** (or Debug) and the platform to **x64**. It must match the SFML build you linked in the setup steps.
+3. Make sure the SFML DLLs are next to the built `.exe`, and that the **Working Directory** is `$(ProjectDir)` so `assets/fonts/` is found.
+4. Build with **Ctrl + Shift + B**, then start with **Ctrl + F5**.
+5. The game opens on the Main Menu. Choose **Start Campaign**, then play from Mission 1.1. Each mission unlocks after you complete the previous one.
 
-No internet connection, database, or save files are needed. All 10 mission graphs are compiled into the executable, and campaign progress lasts for the current session only.
+No internet, database, or save files are needed. All 10 mission graphs are built into the program, and progress lasts for the current session only.
+
+> If the game closes immediately, the DLLs are missing next to the `.exe`. If no text appears, the working directory is wrong.
 
 ---
 
@@ -164,18 +151,9 @@ No internet connection, database, or save files are needed. All 10 mission graph
 
 The game uses a **three-layer architecture** with strictly downward dependencies, combined with a **State-Snapshot pattern** for algorithm execution.
 
-```
-┌──────────────────────────────────────────────────────────┐
-│                   PRESENTATION LAYER   (SFML allowed)    │
-│   Renderer   StatePanel   AnimController   UIController  │
-├──────────────────────────────────────────────────────────┤
-│                   APPLICATION LAYER    (no SFML)         │
-│        LevelManager    ScoreManager    Validator         │
-├──────────────────────────────────────────────────────────┤
-│                      DOMAIN LAYER      (no SFML)         │
-│        Graph      GraphAlgorithms      StateSnapshot     │
-└──────────────────────────────────────────────────────────┘
-```
+<div align="center">
+<img src="docs/architecture.png" alt="Vault Heist layered architecture diagram" width="860">
+</div>
 
 **How it works**
 
@@ -218,6 +196,8 @@ vault-heist-d2/
 ├── tests/            Headless algorithm tests (no SFML window needed)
 ├── assets/
 │   └── fonts/        TTF font used for all text
+├── docs/
+│   └── architecture.png / architecture.svg   Architecture diagram
 ├── ADR/              Architecture Decision Records (001, 002, 003)
 ├── PRD.md
 ├── architecture.md

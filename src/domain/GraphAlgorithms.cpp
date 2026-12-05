@@ -21,6 +21,7 @@ static void initSnapshot(StateSnapshot& s) {
     s.cycleFound = false;
     s.cycleEdge = -1;
     s.totalFlow = 0;
+    s.bottleneck = 0;
     s.hasError = false;
     s.errorMessage[0] = '\0';
     for (int i = 0; i < MAX_V; ++i) {
@@ -127,16 +128,20 @@ StateSnapshotList* GraphAlgorithms::runBFS(Graph* g, int startVertex) {
     bool visited[MAX_V];
     int dist[MAX_V];
     int parent[MAX_V];
+    int parentEdge[MAX_V];
     int visitOrder[MAX_V];
     int visitCount = 0;
     int queue[MAX_V * 4];
     int head = 0;
     int tail = 0;
+    bool cycleFound = false;
+    int cycleEdge = -1;
 
     for (int i = 0; i < MAX_V; ++i) {
         visited[i] = false;
         dist[i] = -1;
         parent[i] = -1;
+        parentEdge[i] = -1;
         visitOrder[i] = -1;
     }
 
@@ -146,13 +151,13 @@ StateSnapshotList* GraphAlgorithms::runBFS(Graph* g, int startVertex) {
 
     StateSnapshot snap;
     fillSnapshotArrays(snap, STEP_INIT, startVertex, -1, visitOrder, visitCount,
-                       queue, head, tail, dist, parent, nullptr, false, -1, n);
+                       queue, head, tail, dist, parent, nullptr, cycleFound, cycleEdge, n);
     pushSnapshot(list, snap);
 
     while (head < tail) {
         int u = queue[head++];
         fillSnapshotArrays(snap, STEP_DEQUEUE, u, -1, visitOrder, visitCount,
-                           queue, head, tail, dist, parent, nullptr, false, -1, n);
+                           queue, head, tail, dist, parent, nullptr, cycleFound, cycleEdge, n);
         pushSnapshot(list, snap);
 
         AdjNode* curr = g->getNeighbours(u);
@@ -161,9 +166,16 @@ StateSnapshotList* GraphAlgorithms::runBFS(Graph* g, int startVertex) {
             if (!visited[v] && dist[v] == -1) {
                 dist[v] = dist[u] + 1;
                 parent[v] = u;
+                parentEdge[v] = curr->edgeId;
                 queue[tail++] = v;
                 fillSnapshotArrays(snap, STEP_ENQUEUE, u, curr->edgeId, visitOrder, visitCount,
-                                   queue, head, tail, dist, parent, nullptr, false, -1, n);
+                                   queue, head, tail, dist, parent, nullptr, cycleFound, cycleEdge, n);
+                pushSnapshot(list, snap);
+            } else if (!g->directed() && curr->edgeId != parentEdge[u] && !cycleFound) {
+                cycleFound = true;
+                cycleEdge = curr->edgeId;
+                fillSnapshotArrays(snap, STEP_CYCLE_FOUND, u, curr->edgeId, visitOrder, visitCount,
+                                   queue, head, tail, dist, parent, nullptr, cycleFound, cycleEdge, n);
                 pushSnapshot(list, snap);
             }
             curr = curr->next;
@@ -172,12 +184,12 @@ StateSnapshotList* GraphAlgorithms::runBFS(Graph* g, int startVertex) {
         visited[u] = true;
         visitOrder[visitCount++] = u;
         fillSnapshotArrays(snap, STEP_VISIT, u, -1, visitOrder, visitCount,
-                           queue, head, tail, dist, parent, nullptr, false, -1, n);
+                           queue, head, tail, dist, parent, nullptr, cycleFound, cycleEdge, n);
         pushSnapshot(list, snap);
     }
 
     fillSnapshotArrays(snap, STEP_DONE, -1, -1, visitOrder, visitCount,
-                       queue, head, tail, dist, parent, nullptr, false, -1, n);
+                       queue, head, tail, dist, parent, nullptr, cycleFound, cycleEdge, n);
     pushSnapshot(list, snap);
     return list;
 }
@@ -774,6 +786,22 @@ static int collectPrimCandidates(const Graph* g, const bool* inTree, int* outEdg
             outEdges[count++] = e;
         }
     }
+    for (int i = 1; i < count; ++i) {
+        int keyId = outEdges[i];
+        int keyW = g->getEdge(keyId)->weight;
+        int j = i - 1;
+        while (j >= 0) {
+            int curId = outEdges[j];
+            int curW = g->getEdge(curId)->weight;
+            if (curW > keyW || (curW == keyW && curId > keyId)) {
+                outEdges[j + 1] = curId;
+                --j;
+            } else {
+                break;
+            }
+        }
+        outEdges[j + 1] = keyId;
+    }
     return count;
 }
 
@@ -1187,11 +1215,13 @@ static void fillFlowSnapshot(StateSnapshot& s,
                              const int flow[MAX_V][MAX_V],
                              const int cutSide[MAX_V],
                              int totalFlow,
+                             int bottleneck,
                              int n) {
     initSnapshot(s);
     s.stepType = stepType;
     s.highlightVertex = highlightV;
     s.totalFlow = totalFlow;
+    s.bottleneck = bottleneck;
     s.visitedCount = augLen;
     for (int i = 0; i < augLen && i < MAX_V; ++i) {
         s.visitedVertices[i] = augPath[i];
@@ -1247,7 +1277,7 @@ StateSnapshotList* GraphAlgorithms::runEdmondsKarp(Graph* g, int source, int sin
     }
 
     int totalFlow = 0;
-    fillFlowSnapshot(snap, STEP_INIT, source, emptyPath, 0, flow, cutSide, totalFlow, n);
+    fillFlowSnapshot(snap, STEP_INIT, source, emptyPath, 0, flow, cutSide, totalFlow, 0, n);
     pushSnapshot(list, snap);
 
     int parent[MAX_V];
@@ -1312,7 +1342,7 @@ StateSnapshotList* GraphAlgorithms::runEdmondsKarp(Graph* g, int source, int sin
         }
         totalFlow += bottleneck;
 
-        fillFlowSnapshot(snap, STEP_ACCEPT, sink, augPath, pathLen, flow, cutSide, totalFlow, n);
+        fillFlowSnapshot(snap, STEP_ACCEPT, sink, augPath, pathLen, flow, cutSide, totalFlow, bottleneck, n);
         pushSnapshot(list, snap);
     }
 
@@ -1337,7 +1367,7 @@ StateSnapshotList* GraphAlgorithms::runEdmondsKarp(Graph* g, int source, int sin
         }
     }
 
-    fillFlowSnapshot(snap, STEP_DONE, -1, emptyPath, 0, flow, cutSide, totalFlow, n);
+    fillFlowSnapshot(snap, STEP_DONE, -1, emptyPath, 0, flow, cutSide, totalFlow, 0, n);
     pushSnapshot(list, snap);
     return list;
 }

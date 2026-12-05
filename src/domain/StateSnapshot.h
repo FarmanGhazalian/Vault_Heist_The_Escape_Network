@@ -50,6 +50,7 @@ struct StateSnapshot {
     bool cycleFound;
     int cycleEdge;
     int totalFlow;
+    int bottleneck;
 
     bool hasError;
     char errorMessage[128];

@@ -116,7 +116,7 @@ static MissionData* buildMission1_2() {
     copyStr(m->missionTitle, 64, "1.2 Scout the Districts");
     copyStr(m->missionText, 512,
             "Switch between BFS and DFS from district A. Click the next vertex to advance, "
-            "or use Step/Run. Observe the 2 connected components and the cycle A-B-D-C.");
+            "or use Step/Run. Scout all districts, then answer the verification questions.");
     m->algorithmType = ALGO_BFS_DFS;
     m->startVertex = 0;
     m->endVertex = 4;
@@ -164,8 +164,8 @@ static MissionData* buildMission2_1() {
 
     copyStr(m->missionTitle, 64, "2.1 Fastest Escape");
     copyStr(m->missionText, 512,
-            "Find the fastest escape from the Vault to the Airfield. Click the unsettled vertex "
-            "with the smallest tentative distance, then confirm the shortest path.");
+            "Vault (START) is settled at 0. Click the unsettled node with the smallest "
+            "distance badge until you reach Airfield (GOAL).");
     m->algorithmType = ALGO_DIJKSTRA;
     m->startVertex = 0;
     m->endVertex = 7;
@@ -194,8 +194,8 @@ static MissionData* buildMission2_2() {
     const int V_COUNT = 7;
     const int E_COUNT = 9;
     const char* V_LABELS[V_COUNT] = {"Vault", "A", "B", "C", "D", "E", "Airfield"};
-    const float V_X[V_COUNT] = {90.0f, 240.0f, 240.0f, 430.0f, 430.0f, 580.0f, 725.0f};
-    const float V_Y[V_COUNT] = {300.0f, 160.0f, 440.0f, 160.0f, 440.0f, 300.0f, 300.0f};
+    const float V_X[V_COUNT] = {85.0f, 215.0f, 250.0f, 460.0f, 380.0f, 585.0f, 725.0f};
+    const float V_Y[V_COUNT] = {300.0f, 135.0f, 465.0f, 175.0f, 425.0f, 300.0f, 300.0f};
     const int E_FROM[E_COUNT] = {0, 0, 1, 1, 2, 2, 3, 4, 5};
     const int E_TO[E_COUNT] = {1, 2, 3, 4, 3, 4, 5, 5, 6};
     const int E_WEIGHT[E_COUNT] = {6, 7, 5, -4, -3, 9, 2, 7, 3};
@@ -212,8 +212,8 @@ static MissionData* buildMission2_2() {
 
     copyStr(m->missionTitle, 64, "2.2 Toll Trap");
     copyStr(m->missionText, 512,
-            "Step through Bellman-Ford (V-1 passes) to handle negative toll-rebate edges "
-            "and check for any reachable negative cycle from the Vault.");
+            "Relax edges in fixed order (or use Step/Run) across V-1 passes, "
+            "verify Pass V for negative cycles, then click the optimal escape route.");
     m->algorithmType = ALGO_BELLMAN_FORD;
     m->startVertex = 0;
     m->endVertex = 6;
@@ -461,8 +461,8 @@ static MissionData* buildMission5_1() {
 
     copyStr(m->missionTitle, 64, "5.1 Find the Weak Point");
     copyStr(m->missionText, 512,
-            "Identify all bridges and articulation points using Tarjan's DFS (disc and low values). "
-            "Use Step or Run, then click Confirm Weak Points.");
+            "Click all Bridges (edges) and Articulation Points (nodes) on the network. "
+            "Use Step or Run to inspect Tarjan DFS disc and low values.");
     m->algorithmType = ALGO_BRIDGES;
     m->startVertex = 0;
     m->endVertex = 7;
@@ -506,8 +506,8 @@ static MissionData* buildMission5_2() {
 
     copyStr(m->missionTitle, 64, "5.2 Escape Capacity");
     copyStr(m->missionText, 512,
-            "Compute maximum escape flow from Vault to Airfield using Edmonds-Karp (BFS augmenting paths). "
-            "Observe flow/capacity and min-cut equality, then click Confirm Flow.");
+            "Trace augmenting escape paths from Vault to Airfield by clicking valid nodes or edges "
+            "with remaining capacity until maximum flow is reached.");
     m->algorithmType = ALGO_MAXFLOW;
     m->startVertex = 0;
     m->endVertex = 5;

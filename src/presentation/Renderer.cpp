@@ -12,7 +12,8 @@ bool Renderer::init() {
         return false;
     }
     fontLoaded = true;
-    window.create(sf::VideoMode({1280u, 720u}), "Vault Heist: The Escape Network");
+    window.create(sf::VideoMode({1600u, 900u}), "Vault Heist: The Escape Network");
+    window.setView(sf::View(sf::FloatRect({0.0f, 0.0f}, {1280.0f, 720.0f})));
     window.setFramerateLimit(60);
     return window.isOpen();
 }

@@ -69,19 +69,20 @@ ValidationResult Validator::validateTraversal(const Graph* g,
         }
     }
 
-    if (visitCount != reachCount) {
+    bool fullGraphMode = (visitCount == n && reachCount < n);
+    if (!fullGraphMode && visitCount != reachCount) {
         return res;
     }
 
     for (int i = 0; i < visitCount; ++i) {
         int v = visitOrder[i];
-        if (v < 0 || v >= n || !reachable[v] || seen[v]) {
+        if (v < 0 || v >= n || (!fullGraphMode && !reachable[v]) || seen[v]) {
             return res;
         }
         seen[v] = true;
 
-        if (v != startVertex) {
-            int p = parentMap[v];
+        int p = parentMap[v];
+        if (p != -1) {
             if (p < 0 || p >= n) {
                 return res;
             }
@@ -97,6 +98,8 @@ ValidationResult Validator::validateTraversal(const Graph* g,
             if (!edgeExists) {
                 return res;
             }
+        } else if (!fullGraphMode && v != startVertex) {
+            return res;
         }
     }
 

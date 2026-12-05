@@ -149,11 +149,46 @@ No internet, database, or save files are needed. All 10 mission graphs are built
 
 ## 🏗️ Architecture
 
-The game uses a **three-layer architecture** with strictly downward dependencies, combined with a **State-Snapshot pattern** for algorithm execution.
+The game uses a **three-layer architecture**. Each layer may only use the layer below it, so the algorithm code never depends on the graphics library (SFML). On top of that, algorithms use a **State-Snapshot pattern**: every algorithm runs to completion and returns a list of its states, one per step, which the interface then plays back.
 
-<div align="center">
-<img src="docs/architecture.png" alt="Vault Heist layered architecture diagram" width="860">
-</div>
+### Layers and modules
+
+| Layer | Module | Responsibility |
+|---|---|---|
+| **Presentation** (SFML allowed) | `Renderer` | Draws vertices, edges, labels and highlights |
+| | `StatePanel` | Shows queue, stack, distance table, MST edges, flow values |
+| | `AnimController` | Plays snapshots: one per click in Step mode, automatic in Run mode |
+| | `UIController` | Event loop; connects mouse clicks and buttons to the other modules |
+| **Application** (no SFML) | `LevelManager` | Loads the 10 missions: graph, mission text, reference answer |
+| | `ScoreManager` | Tracks heat, mistakes and stars |
+| | `Validator` | Checks the player's result against the reference answer and correctness rules |
+| **Domain** (no SFML) | `Graph` | Vertices, edges, weights, capacities, adjacency list |
+| | `GraphAlgorithms` | The 10 algorithms, as pure functions |
+| | `StateSnapshot` | Plain data structure holding the algorithm state at one step |
+
+### Dependency direction
+
+```
+   PRESENTATION   Renderer · StatePanel · AnimController · UIController
+        |
+        v   uses
+   APPLICATION    LevelManager · ScoreManager · Validator
+        |
+        v   uses
+   DOMAIN         Graph · GraphAlgorithms · StateSnapshot
+```
+
+### Data flow of one mission
+
+```
+LevelManager ──► Graph ──► GraphAlgorithms ──► StateSnapshot list
+                                                      |
+                                                      v
+Renderer + StatePanel  ◄──────────────────────  AnimController
+(draw current snapshot)                       (Step / Run playback)
+
+Player result ──► Validator ──► ScoreManager ──► stars
+```
 
 **How it works**
 
@@ -167,7 +202,7 @@ The game uses a **three-layer architecture** with strictly downward dependencies
 
 | Decision | Why |
 |---|---|
-| Layered architecture | Algorithm code has zero SFML dependency, so it can be tested headlessly |
+| Layered architecture | Algorithm code has zero SFML dependency, so it can be tested without a window |
 | Snapshot list instead of coroutines or threads | Algorithms stay simple pure functions; Step and Run share one list; rewind is free |
 | No disk persistence | All 10 graphs are fixed and small; this removes file-I/O bugs |
 | Custom data structures | Only `new`/`delete` and raw arrays are used: no STL containers, no `enum` |
@@ -196,8 +231,6 @@ vault-heist-d2/
 ├── tests/            Headless algorithm tests (no SFML window needed)
 ├── assets/
 │   └── fonts/        TTF font used for all text
-├── docs/
-│   └── architecture.png / architecture.svg   Architecture diagram
 ├── ADR/              Architecture Decision Records (001, 002, 003)
 ├── PRD.md
 ├── architecture.md
